@@ -31,6 +31,13 @@ class Command {
                     out.println(value == null ? "(not found)" : value);
                 }
             }
+            case "EXISTS" -> {
+                if (parts.length != 2) {
+                    out.println("ERROR: usage: EXISTS key");
+                } else {
+                    out.println(db.exists(parts[1]));
+                }
+            }
             case "DEL" -> {
                 if (parts.length != 2) {
                     out.println("ERROR: usage: DEL key");
@@ -49,7 +56,7 @@ class Command {
                 out.println("Bye.");
                 return false;
             }
-            default -> out.println("ERROR: unknown command '" + parts[0] + "'. Use SET, GET, DEL, COMPACT or EXIT.");
+            default -> out.println("ERROR: unknown command '" + parts[0] + "'. Use SET, GET, EXISTS, DEL, COMPACT or EXIT.");
         }
         return true;
     }
