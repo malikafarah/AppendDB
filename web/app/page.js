@@ -33,10 +33,26 @@ const FEATURES = [
   ["One owner per log", "A lock stops a second program from opening the same log and damaging it."],
 ];
 
+const CHAPTERS = [
+  ["Save", "A value becomes a new record at the end of one log file."],
+  ["Change", "The old record stays. The newer one below it wins."],
+  ["Recover", "After a crash, the log is cut back to the last good record."],
+  ["Compact", "Only live values are copied into a fresh file."],
+];
+
 const WAYS = [
-  ["Web app", "Register or sign in with Google, then keep your own keys in the browser, with text or images as values, grouped into collections such as shop or school. You can search, filter and sort them. Other accounts cannot see them. Set them to expire after a minute, an hour or a day."],
-  ["Desktop window", "Browse and search keys, watch expiry countdowns, and confirm before anything is deleted."],
-  ["Console and server", "Type commands directly, or connect up to 16 clients over TCP on the same computer."],
+  ["In the browser", "Web app", "Register or sign in with Google, then keep your own keys, with text or images as values, grouped into collections such as shop or school. Search, filter and sort them, or set them to expire. Other accounts cannot see them.", ["shop:city      Mumbai", "shop:owner     Asha", "school:term    Spring", "session        expires in 0:42", "logo           image, 18 KB"]],
+  ["On your desktop", "Desktop window", "Browse and search keys, watch expiry countdowns, and confirm before anything is deleted.", ["Search: ci", "> city        New Delhi", "  session     0:59 left", "[ Save ]  [ Delete ]"]],
+  ["In a terminal", "Console and server", "Type commands directly, or connect up to 16 clients over TCP on the same computer.", ["> SET city New Delhi", "OK", "> GET city", "New Delhi", "> COMPACT", "OK (freed 96 bytes)"]],
+];
+
+const QUESTIONS = [
+  ["Is it free?", "Yes. It is free to use, and the code is on GitHub."],
+  ["Can other people see my keys?", "Other accounts cannot. Whoever runs the server can, because values are not encrypted."],
+  ["Is it ready for important data?", "Treat it as a learning project. The web app has no password reset or account deletion yet."],
+  ["How much can it hold?", "All data has to fit in memory. In the web app each account can store 20 MB, with images up to 2 MB each."],
+  ["What if the computer crashes?", "Every saved change was synced to disk first. A half-written record is removed at the next start. Damage in the middle of the log removes every record after it."],
+  ["Can I open it to the internet?", "Not the TCP server: it has no password and accepts local connections only. Put the web app behind HTTPS."],
 ];
 
 const COMMANDS = [
@@ -57,77 +73,110 @@ java -cp target/classes appenddb.Gui       # desktop window`;
 export default function Home() {
   return (
     <>
-      <nav className="wrap">
-        <span className="logo">AppendDB</span>
-        <a href="#commands">Commands</a>
-        <a href="#run">Run it</a>
-        <a href={REPOSITORY}>GitHub</a>
-        <a href={`${APP}/login`}>Log in</a>
-      </nav>
+      <header className="appbar">
+        <nav className="wrap">
+          <a className="logo" href="#top">AppendDB</a>
+          <a className="link" href="#how">How it works</a>
+          <a className="link" href="#commands">Commands</a>
+          <a className="link" href="#questions">Questions</a>
+          <a className="link" href={`${APP}/login`}>Log in</a>
+          <a className="button" href={APP}>Open the web app</a>
+        </nav>
+      </header>
 
-      <main className="wrap">
-        <header className="hero">
-          <div>
-            <h1>A database that only ever <mark>appends</mark></h1>
-            <p className="lead">
-              Written in Java. Every change becomes a new checksummed record at the end of one log file.
-            </p>
-            <div className="actions">
-              <a className="button" href={APP}>Open the web app</a>
-              <a href={REPOSITORY}>View the code</a>
-            </div>
+      <main>
+        <div className="hero" id="top">
+          <h1>AppendDB keeps every change and overwrites nothing</h1>
+          <p>A small key-value database written in Java. Save a value in the browser, on your desktop or from a terminal.</p>
+          <div className="actions">
+            <a className="button" href={APP}>Open the web app</a>
+            <a className="button outlined" href={REPOSITORY}>View the code</a>
           </div>
+          <small>Free to use</small>
+          <ul className="chips">
+            <li>Java 21</li><li>CRC32 checksums</li><li>Synced writes</li><li>Automatic compaction</li>
+          </ul>
+        </div>
 
+        <section id="how" className="sage push">
+          <div className="wrap">
+          <h2>See the log at work</h2>
           <Demo />
-        </header>
+          <ol className="steps">
+            {CHAPTERS.map(([title, text]) => (
+              <li key={title}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ol>
+          </div>
+        </section>
 
-        <section>
-          <h2>One record, byte by byte</h2>
+        <section className="sand bubbles">
+          <div className="wrap">
+          <h2>Use it your way</h2>
+          <div className="cards">
+            {WAYS.map(([title, name, text, lines]) => (
+              <article className="card" key={name}>
+                <h3>{name}</h3>
+                <p>{text}</p>
+                <pre aria-label={`Example, ${title.toLowerCase()}`}>{lines.join("\n")}</pre>
+              </article>
+            ))}
+          </div>
+          </div>
+        </section>
+
+        <section className="sea slant">
+          <div className="wrap">
+          <h2>Every byte accounted for</h2>
           <figure className="dump">
-            <figcaption><code>SET a 1</code> on a new log, byte for byte</figcaption>
-            <div className="hex" aria-hidden="true">
-              {ROWS.map((row, i) => (
-                <div className="row" key={i}>
-                  <span className="offset">{(i * 8).toString(16).padStart(4, "0")}</span>
-                  {row.map(([kind, byte], j) => (
-                    <span key={j} className={`byte ${kind}`} style={{ "--i": FIELD_OF[i * 8 + j] }}>{byte}</span>
+                <figcaption><code>SET a 1</code> on a new log, byte for byte</figcaption>
+                <div className="hex" aria-hidden="true">
+                  {ROWS.map((row, i) => (
+                    <div className="row" key={i}>
+                      <span className="offset">{(i * 8).toString(16).padStart(4, "0")}</span>
+                      {row.map(([kind, byte], j) => (
+                        <span key={j} className={`byte ${kind}`}>{byte}</span>
+                      ))}
+                    </div>
                   ))}
                 </div>
-              ))}
-            </div>
-            <ol className="legend">
-              {FIELDS.map(([kind, bytes, label], i) => (
-                <li key={i} style={{ "--i": i }}><i className={kind} />{label}</li>
-              ))}
-            </ol>
-          </figure>
+                <ol className="legend">
+                  {FIELDS.map(([kind, , label], i) => (
+                    <li key={i}><i className={kind} />{label}</li>
+                  ))}
+                </ol>
+              </figure>
+          </div>
         </section>
 
-        <section>
-          <h2>Three ways to use it</h2>
-          <dl className="features">
-            {WAYS.map(([title, text]) => (
-              <div key={title}>
-                <dt>{title}</dt>
-                <dd>{text}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-
-        <section>
-          <h2>What it does</h2>
-          <dl className="features">
+        <section className="mist waves">
+          <div className="wrap">
+          <h2>What keeps your data safe</h2>
+          <dl className="cards">
             {FEATURES.map(([title, text]) => (
-              <div key={title}>
+              <div className="card filled" key={title}>
                 <dt>{title}</dt>
                 <dd>{text}</dd>
               </div>
             ))}
           </dl>
+          <p>Syncing after every write is the slow part. Time per write with 64-byte records on one Windows machine:</p>
+          <div className="bars">
+            <span>Write only</span>
+            <div><i style={{ width: "0.15%" }} /></div>
+            <span>about 2.6 µs, 385,000 per second</span>
+            <span>Write and sync</span>
+            <div><i style={{ width: "100%" }} /></div>
+            <span>about 1.7 ms, 580 per second</span>
+          </div>
+          </div>
         </section>
 
-        <section id="commands">
+        <section id="commands" className="clay expand">
+          <div className="wrap">
           <h2>Commands</h2>
           <div className="scroll">
             <table>
@@ -145,44 +194,34 @@ export default function Home() {
               </tbody>
             </table>
           </div>
-        </section>
-
-        <section id="run">
-          <h2>Run it</h2>
+          <h3 id="run">Run it yourself</h3>
           <p>You need Java 21 or later. From the project folder:</p>
-          <pre>{RUN}</pre>
-          <p>For the web app with logins:</p>
-          <pre>{`cd webapp\n./mvnw spring-boot:run             # http://localhost:8080`}</pre>
-        </section>
-
-        <section>
-          <h2>The cost of safety</h2>
-          <p>
-            Syncing after every write is the slow part, and AppendDB syncs every write. Time per write
-            with 64-byte records on one Windows machine:
-          </p>
-          <div className="bars">
-            <span>Write only</span>
-            <div><i style={{ width: "0.15%" }} /></div>
-            <span>about 2.6 µs, 385,000 per second</span>
-            <span>Write and sync</span>
-            <div><i className="ours" style={{ width: "100%" }} /></div>
-            <span>about 1.7 ms, 580 per second</span>
+          <pre className="terminal">{RUN}</pre>
+          <pre className="terminal">{`cd webapp\n./mvnw spring-boot:run             # http://localhost:8080`}</pre>
           </div>
         </section>
 
-        <section>
-          <h2>Limits</h2>
-          <ul>
-            <li>It is a learning-sized project. The TCP server has no password, so it accepts local connections only.</li>
-            <li>The web app has no password reset or account deletion yet, and whoever runs it can read stored values.</li>
-            <li>Damage in the middle of the log removes every record after it.</li>
-            <li>All data must fit in memory.</li>
-          </ul>
+        <section id="questions" className="moss fade">
+          <div className="wrap">
+          <h2>Questions</h2>
+          <div className="questions">
+            {QUESTIONS.map(([question, answer]) => (
+              <details key={question}>
+                <summary>{question}</summary>
+                <p>{answer}</p>
+              </details>
+            ))}
+          </div>
+          </div>
         </section>
-
-        <footer>AppendDB is written in Java and tested with JUnit.</footer>
       </main>
+
+      <footer>
+        <div className="wrap">
+          <span>AppendDB is written in Java and tested with JUnit.</span>
+          <a href={REPOSITORY}>GitHub</a>
+        </div>
+      </footer>
     </>
   );
 }
