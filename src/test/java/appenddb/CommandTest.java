@@ -1,20 +1,29 @@
 package appenddb;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.StringReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class CommandTest {
 
+    @TempDir
+    Path dir;
+
     private String run(String input) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        Main.run(new BufferedReader(new StringReader(input)), new PrintStream(bytes), new AppendDB());
+        // A fresh log per call, so one run never sees another's data.
+        try (AppendDB db = new AppendDB(Files.createTempFile(dir, "cmd", ".log"))) {
+            Main.run(new BufferedReader(new StringReader(input)), new PrintStream(bytes), db);
+        }
         return bytes.toString();
     }
 

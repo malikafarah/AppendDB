@@ -4,13 +4,17 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.nio.file.Path;
 
 /** Command-line front end: parses text and prints results. All data handling lives in AppendDB. */
 public class Main {
 
     public static void main(String[] args) throws IOException {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
-        run(in, System.out, new AppendDB());
+        Path path = Path.of(args.length > 0 ? args[0] : "appenddb.log");
+        try (AppendDB db = new AppendDB(path)) {
+            run(in, System.out, db);
+        }
     }
 
     /** Reads one command per line until EXIT or end of input. Never throws on bad input. */
