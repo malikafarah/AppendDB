@@ -15,16 +15,17 @@ import java.util.TreeMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
- * A key-value store: values stay in an append-only log, and memory holds only where each one is.
+ * A key-value store: every change goes to an append-only log first, then to a sorted map in memory
+ * (the MemTable), which answers all reads.
  *
  * <p>Safe to share between threads. Reads run together under the read lock. Anything that changes the
- * index or the log takes the write lock and runs alone.
+ * MemTable or the log takes the write lock and runs alone.
  */
 public class AppendDB implements Closeable {
     /** Below this many records, rewriting the log is not worth it. */
     private static final int MIN_RECORDS_TO_COMPACT = 1000;
 
-    private final Map<String, RecordPositions> index = new TreeMap<>(); // keeps keys sorted
+    private final Map<String, Entry> memTable = new TreeMap<>(); // keeps keys sorted
     private final Path path;
     private final Clock clock;
     private LogFile log; // replaced by compact()
@@ -32,9 +33,10 @@ public class AppendDB implements Closeable {
     private final long discardedBytes;
     private final int minRecordsToCompact;
     private long records; // records in the log, live and outdated
+    private long liveEntries; // MemTable entries that are not tombstones
     private long retryAt; // after a failed compaction, wait until the log has this many records
 
-    /** Opens the log at the given path, creating it if needed, and rebuilds the index from it. */
+    /** Opens the log at the given path, creating it if needed, and rebuilds the MemTable from it. */
     public AppendDB(Path path) throws IOException {
         this(path, Clock.systemUTC());
     }
@@ -53,11 +55,12 @@ public class AppendDB implements Closeable {
         discardedBytes = open();
     }
 
-    /** Opens the log and rebuilds the index. Returns the number of damaged bytes cut off. */
+    /** Opens the log and rebuilds the MemTable. Returns the number of damaged bytes cut off. */
     private long open() throws IOException {
         log = new LogFile(path);
-        index.clear();
+        memTable.clear();
         records = 0;
+        liveEntries = 0;
         try {
             return log.replay(this::apply);
         } catch (IOException | RuntimeException e) {
@@ -78,7 +81,7 @@ public class AppendDB implements Closeable {
             long before = log.size();
             Path temporary = Compactor.temporaryFor(path);
             try {
-                Compactor.copyLive(index, log, temporary, clock.millis());
+                Compactor.writeLive(memTable, temporary, clock.millis());
                 log.close(); // Windows will not replace a file that is still open
                 try {
                     Compactor.swap(temporary, path);
@@ -128,13 +131,10 @@ public class AppendDB implements Closeable {
 
     public String get(String key){
         Objects.requireNonNull(key, "key must not be null");
-        // Held during the read too, so compaction cannot move the value after we look it up.
         lock.readLock().lock();
         try {
-            RecordPositions where = live(key);
-            return where == null ? null : log.read(where);
-        } catch (IOException e) {
-            throw new UncheckedIOException("could not read from the log", e);
+            Entry entry = live(key);
+            return entry == null ? null : entry.value();
         } finally {
             lock.readLock().unlock();
         }
@@ -156,8 +156,8 @@ public class AppendDB implements Closeable {
         try {
             long now = clock.millis();
             Set<String> keys = new LinkedHashSet<>(); // keeps the order they are added in
-            index.forEach((key, where) -> {
-                if (!where.expiredAt(now)) {
+            memTable.forEach((key, entry) -> {
+                if (entry.liveAt(now)) {
                     keys.add(key);
                 }
             });
@@ -182,21 +182,20 @@ public class AppendDB implements Closeable {
         }
     }
 
-    /** The entry for a key, or null if there is none or it has expired. Needs a lock. */
-    private RecordPositions live(String key) {
-        RecordPositions where = index.get(key);
-        return where == null || where.expiredAt(clock.millis()) ? null : where;
+    /** The entry for a key, or null if it is missing, deleted or expired. Needs a lock. */
+    private Entry live(String key) {
+        Entry entry = memTable.get(key);
+        return entry != null && entry.liveAt(clock.millis()) ? entry : null;
     }
 
-    /** Log first, then memory: if the disk write fails, the index is left unchanged. */
+    /** Log first, then memory: if the disk write fails, the MemTable is left unchanged. */
     private void write(LogRecord record) {
-        RecordPositions where;
         try {
-            where = log.append(record);
+            log.append(record);
         } catch (IOException e) {
             throw new UncheckedIOException("could not write to the log", e);
         }
-        apply(record, where);
+        apply(record);
         compactIfMostlyOutdated();
     }
 
@@ -204,7 +203,7 @@ public class AppendDB implements Closeable {
     private void compactIfMostlyOutdated() {
         // Every record that is not some key's latest SET is outdated: overwritten values, deleted
         // values, and the DELETE records themselves.
-        long outdated = records - index.size();
+        long outdated = records - liveEntries;
         if (records < minRecordsToCompact || records < retryAt || outdated * 2 <= records) {
             return;
         }
@@ -219,11 +218,18 @@ public class AppendDB implements Closeable {
     }
 
     /** Used both for new changes and for replay, so the two cannot drift apart. */
-    private void apply(LogRecord record, RecordPositions where) {
+    private void apply(LogRecord record) {
+        Entry entry = switch (record.op()) {
+            case SET -> new Entry(record.value(), false, record.expiresAt());
+            case DELETE -> new Entry(null, true, LogRecord.NEVER);
+        };
+        Entry previous = memTable.put(record.key(), entry);
         records++;
-        switch (record.op()) {
-            case SET -> index.put(record.key(), where);
-            case DELETE -> index.remove(record.key());
+        if (previous != null && !previous.deleted()) {
+            liveEntries--;
+        }
+        if (!entry.deleted()) {
+            liveEntries++;
         }
     }
 

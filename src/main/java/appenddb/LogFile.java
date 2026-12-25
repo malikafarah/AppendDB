@@ -1,16 +1,14 @@
 package appenddb;
 
 import java.io.Closeable;
-import java.io.EOFException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.zip.CRC32;
 
 /**
@@ -59,18 +57,14 @@ class LogFile implements Closeable {
         }
     }
 
-    /**
-     * Adds one record at the end and returns only once it has been synced to disk.
-     *
-     * @return where the record's value was written
-     */
-    RecordPositions append(LogRecord record) throws IOException {
-        return write(record, true);
+    /** Adds one record at the end and returns only once it has been synced to disk. */
+    void append(LogRecord record) throws IOException {
+        write(record, true);
     }
 
     /** For bulk copying. Nothing is safe on disk until sync() is called. */
-    RecordPositions appendWithoutSync(LogRecord record) throws IOException {
-        return write(record, false);
+    void appendWithoutSync(LogRecord record) throws IOException {
+        write(record, false);
     }
 
     void sync() throws IOException {
@@ -81,7 +75,7 @@ class LogFile implements Closeable {
         return file.length();
     }
 
-    private RecordPositions write(LogRecord record, boolean syncNow) throws IOException {
+    private void write(LogRecord record, boolean syncNow) throws IOException {
         byte[] key = record.key().getBytes(StandardCharsets.UTF_8);
         byte[] value = record.value().getBytes(StandardCharsets.UTF_8);
         int bodyLength = MIN_BODY_BYTES + key.length + value.length;
@@ -96,7 +90,7 @@ class LogFile implements Closeable {
         buffer.putInt(0, bodyLength);
         buffer.putInt(Integer.BYTES, checksum(buffer.array(), HEADER_BYTES, bodyLength));
 
-        // A read may have left the file pointer in the middle, so always seek to the end first.
+        // Always add at the end, wherever the file pointer was left.
         long end = file.length();
         file.seek(end);
         try {
@@ -108,25 +102,6 @@ class LogFile implements Closeable {
             file.setLength(end); // drop the failed record so later appends stay readable
             throw e;
         }
-        // The value is the last thing in the record.
-        return new RecordPositions(end + buffer.capacity() - value.length, value.length, record.expiresAt());
-    }
-
-    /**
-     * Reads one value. The position must come from append or replay.
-     *
-     * <p>Safe for several threads at once: each read names its own position instead of seeking the
-     * file pointer they all share. It must still not overlap with a write or close.
-     */
-    String read(RecordPositions where) throws IOException {
-        ByteBuffer buffer = ByteBuffer.allocate(where.length());
-        FileChannel channel = file.getChannel();
-        while (buffer.hasRemaining()) { // one call may return only part of the value
-            if (channel.read(buffer, where.position() + buffer.position()) < 0) {
-                throw new EOFException("log ended inside a value at byte " + where.position());
-            }
-        }
-        return new String(buffer.array(), StandardCharsets.UTF_8);
     }
 
     /**
@@ -135,7 +110,7 @@ class LogFile implements Closeable {
      *
      * @return the number of bytes cut off, 0 for a healthy log
      */
-    long replay(BiConsumer<LogRecord, RecordPositions> consumer) throws IOException {
+    long replay(Consumer<LogRecord> consumer) throws IOException {
         long length = file.length();
         long good = FILE_HEADER.length;
         file.seek(good);
@@ -153,9 +128,7 @@ class LogFile implements Closeable {
             }
             LogRecord record = decode(body, good);
             good += HEADER_BYTES + bodyLength;
-            int keyLength = ByteBuffer.wrap(body).getInt(1); // 1 skips the op byte
-            int valueLength = bodyLength - MIN_BODY_BYTES - keyLength;
-            consumer.accept(record, new RecordPositions(good - valueLength, valueLength, record.expiresAt()));
+            consumer.accept(record);
         }
         if (good < length) {
             file.setLength(good);
