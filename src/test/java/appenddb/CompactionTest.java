@@ -68,12 +68,12 @@ public class CompactionTest {
     }
 
     @Test
-    void compactingAnEmptyDatabaseLeavesAnEmptyFile() throws IOException {
+    void compactingAnEmptyDatabaseLeavesOnlyTheHeader() throws IOException {
         try (AppendDB db = new AppendDB(log())) {
             db.set("a", "1");
             db.delete("a");
             db.compact();
-            assertEquals(0, Files.size(log()));
+            assertEquals(4, Files.size(log()));
         }
     }
 

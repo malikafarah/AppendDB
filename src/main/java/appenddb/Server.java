@@ -149,7 +149,14 @@ public class Server implements Closeable {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 7070;
         Path path = Path.of(args.length > 1 ? args[1] : "appenddb.log");
 
-        AppendDB db = new AppendDB(path);
+        AppendDB db;
+        try {
+            db = new AppendDB(path);
+        } catch (IOException e) {
+            System.err.println("ERROR: " + e.getMessage());
+            System.exit(1);
+            return;
+        }
         Server server;
         try {
             server = new Server(db, port);

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="top">
+  <header class="card yellow">
+    <h1>AppendDB</h1>
+    <span th:text="'Signed in as ' + ${user}"></span>
+  </header>
+
+  <nav class="card menu" aria-label="Main">
+    <a class="button" th:each="t : ${ {'', 'text', 'image', 'expiring'} }" th:href="@{/(type=${t})}"
+      th:attr="aria-current=${type != null and t == type} ? 'page'"
+      th:text="${t == ''} ? 'All keys' : (${t == 'text'} ? 'Text' : (${t == 'image'} ? 'Images' : 'Expiring'))"></a>
+    <a class="button green" th:href="@{/new}" th:attr="aria-current=${type == null} ? 'page'">New key</a>
+    <a class="button last" th:href="${landingUrl}">About</a>
+    <form th:action="@{/logout}" method="post"><button>Log out</button></form>
+  </nav>
+
+  <p class="note good" th:if="${message}" th:text="${message}"></p>
+  <p class="note bad" th:if="${error}" th:text="${error}"></p>
+</th:block>
+</body>
+</html>

@@ -5,36 +5,73 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
- * A key-value store: values stay in an append-only log, and memory holds only where each one is.
+ * A key-value store: every change goes to an append-only log first, then to a sorted map in memory
+ * (the MemTable), which answers all reads.
  *
  * <p>Safe to share between threads. Reads run together under the read lock. Anything that changes the
- * index or the log takes the write lock and runs alone.
+ * MemTable or the log takes the write lock and runs alone.
  */
 public class AppendDB implements Closeable {
-    private final Map<String, RecordPositions> index = new HashMap<>();
+    /** Below this many records, rewriting the log is not worth it. */
+    private static final int MIN_RECORDS_TO_COMPACT = 1000;
+
+    private final Map<String, Entry> memTable = new TreeMap<>(); // keeps keys sorted
     private final Path path;
+    private final Clock clock;
     private LogFile log; // replaced by compact()
+    private final LogLock fileLock; // held from opening until close()
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final long discardedBytes;
+    private final int minRecordsToCompact;
+    private long records; // records in the log, live and outdated
+    private long liveEntries; // MemTable entries that are not tombstones
+    private long retryAt; // after a failed compaction, wait until the log has this many records
 
-    /** Opens the log at the given path, creating it if needed, and rebuilds the index from it. */
+    /** Opens the log at the given path, creating it if needed, and rebuilds the MemTable from it. */
     public AppendDB(Path path) throws IOException {
-        this.path = path;
-        // Left by an interrupted compaction. The swap never happened, so the log is still complete.
-        Files.deleteIfExists(Compactor.temporaryFor(path));
-        discardedBytes = open();
+        this(path, Clock.systemUTC());
     }
 
-    /** Opens the log and rebuilds the index. Returns the number of damaged bytes cut off. */
+    /** As above, reading the time for expiry from the given clock. */
+    public AppendDB(Path path, Clock clock) throws IOException {
+        this(path, clock, MIN_RECORDS_TO_COMPACT);
+    }
+
+    AppendDB(Path path, Clock clock, int minRecordsToCompact) throws IOException {
+        this.minRecordsToCompact = minRecordsToCompact;
+        this.path = path;
+        this.clock = clock;
+        // Locked before anything is touched: the files below may belong to a running program.
+        fileLock = new LogLock(path);
+        boolean opened = false;
+        try {
+            // Left by an interrupted compaction. The swap never happened, so the log is still complete.
+            Files.deleteIfExists(Compactor.temporaryFor(path));
+            discardedBytes = open();
+            opened = true;
+        } finally {
+            if (!opened) {
+                fileLock.close();
+            }
+        }
+    }
+
+    /** Opens the log and rebuilds the MemTable. Returns the number of damaged bytes cut off. */
     private long open() throws IOException {
         log = new LogFile(path);
-        index.clear();
+        memTable.clear();
+        records = 0;
+        liveEntries = 0;
         try {
             return log.replay(this::apply);
         } catch (IOException | RuntimeException e) {
@@ -55,7 +92,7 @@ public class AppendDB implements Closeable {
             long before = log.size();
             Path temporary = Compactor.temporaryFor(path);
             try {
-                Compactor.copyLive(index, log, temporary);
+                Compactor.writeLive(memTable, temporary, clock.millis());
                 log.close(); // Windows will not replace a file that is still open
                 try {
                     Compactor.swap(temporary, path);
@@ -79,11 +116,59 @@ public class AppendDB implements Closeable {
     }
 
     public void set(String key, String value){
+        store(key, value, LogRecord.NEVER);
+    }
+
+    /** Stores a value that stops existing once the given time has passed. */
+    public void set(String key, String value, Duration timeToLive){
+        if (timeToLive.isZero() || timeToLive.isNegative()) {
+            throw new IllegalArgumentException("expiry time must be positive");
+        }
+        // The log gets the moment of expiry, not the duration, so a restart does not reset it.
+        // The exact methods throw instead of wrapping around to a time in the past.
+        store(key, value, Math.addExact(clock.millis(), timeToLive.toMillis()));
+    }
+
+    /**
+     * Changes the value of an existing key and leaves its expiry time as it is.
+     *
+     * @return false, storing nothing, if the key does not exist or has expired
+     */
+    public boolean replaceValue(String key, String value){
+        Objects.requireNonNull(key, "key must not be null");
+        Objects.requireNonNull(value, "value must not be null");
+        lock.writeLock().lock(); // one lock for both steps, so the expiry cannot change in between
+        try {
+            Entry entry = live(key);
+            if (entry == null) {
+                return false;
+            }
+            write(LogRecord.set(key, value, entry.expiresAt()));
+            return true;
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    /** How long until the key expires, or null if it does not expire or does not exist. */
+    public Duration timeToLive(String key){
+        Objects.requireNonNull(key, "key must not be null");
+        lock.readLock().lock();
+        try {
+            Entry entry = live(key);
+            return entry == null || entry.expiresAt() == LogRecord.NEVER
+                    ? null : Duration.ofMillis(entry.expiresAt() - clock.millis());
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    private void store(String key, String value, long expiresAt){
         Objects.requireNonNull(key, "key must not be null");
         Objects.requireNonNull(value, "value must not be null");
         lock.writeLock().lock();
         try {
-            write(LogRecord.set(key, value));
+            write(LogRecord.set(key, value, expiresAt));
         } finally {
             lock.writeLock().unlock();
         }
@@ -91,13 +176,37 @@ public class AppendDB implements Closeable {
 
     public String get(String key){
         Objects.requireNonNull(key, "key must not be null");
-        // Held during the read too, so compaction cannot move the value after we look it up.
         lock.readLock().lock();
         try {
-            RecordPositions where = index.get(key);
-            return where == null ? null : log.read(where);
-        } catch (IOException e) {
-            throw new UncheckedIOException("could not read from the log", e);
+            Entry entry = live(key);
+            return entry == null ? null : entry.value();
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    public boolean exists(String key){
+        Objects.requireNonNull(key, "key must not be null");
+        lock.readLock().lock();
+        try {
+            return live(key) != null;
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /** A snapshot of the keys, in sorted order. It is a copy, so changing it does not change the database. */
+    public Set<String> keys(){
+        lock.readLock().lock();
+        try {
+            long now = clock.millis();
+            Set<String> keys = new LinkedHashSet<>(); // keeps the order they are added in
+            memTable.forEach((key, entry) -> {
+                if (entry.liveAt(now)) {
+                    keys.add(key);
+                }
+            });
+            return keys;
         } finally {
             lock.readLock().unlock();
         }
@@ -108,7 +217,7 @@ public class AppendDB implements Closeable {
         // One lock for check and write, or two threads could both report deleting the same key.
         lock.writeLock().lock();
         try {
-            if (!index.containsKey(key)) {
+            if (live(key) == null) {
                 return false; // nothing to remove, so nothing to log
             }
             write(LogRecord.delete(key));
@@ -118,29 +227,61 @@ public class AppendDB implements Closeable {
         }
     }
 
-    /** Log first, then memory: if the disk write fails, the index is left unchanged. */
+    /** The entry for a key, or null if it is missing, deleted or expired. Needs a lock. */
+    private Entry live(String key) {
+        Entry entry = memTable.get(key);
+        return entry != null && entry.liveAt(clock.millis()) ? entry : null;
+    }
+
+    /** Log first, then memory: if the disk write fails, the MemTable is left unchanged. */
     private void write(LogRecord record) {
-        RecordPositions where;
         try {
-            where = log.append(record);
+            log.append(record);
         } catch (IOException e) {
             throw new UncheckedIOException("could not write to the log", e);
         }
-        apply(record, where);
+        apply(record);
+        compactIfMostlyOutdated();
+    }
+
+    /** Runs under the write lock, which the caller of write already holds. */
+    private void compactIfMostlyOutdated() {
+        // Every record that is not some key's latest SET is outdated: overwritten values, deleted
+        // values, and the DELETE records themselves.
+        long outdated = records - liveEntries;
+        if (records < minRecordsToCompact || records < retryAt || outdated * 2 <= records) {
+            return;
+        }
+        try {
+            compact();
+            retryAt = 0;
+        } catch (UncheckedIOException e) {
+            // The change is already saved, so reporting an error for it would be wrong.
+            System.err.println("WARNING: automatic " + e.getMessage());
+            retryAt = records + minRecordsToCompact;
+        }
     }
 
     /** Used both for new changes and for replay, so the two cannot drift apart. */
-    private void apply(LogRecord record, RecordPositions where) {
-        switch (record.op()) {
-            case SET -> index.put(record.key(), where);
-            case DELETE -> index.remove(record.key());
+    private void apply(LogRecord record) {
+        Entry entry = switch (record.op()) {
+            case SET -> new Entry(record.value(), false, record.expiresAt());
+            case DELETE -> new Entry(null, true, LogRecord.NEVER);
+        };
+        Entry previous = memTable.put(record.key(), entry);
+        records++;
+        if (previous != null && !previous.deleted()) {
+            liveEntries--;
+        }
+        if (!entry.deleted()) {
+            liveEntries++;
         }
     }
 
     @Override
     public void close() throws IOException {
         lock.writeLock().lock();
-        try {
+        try (fileLock) { // released after the log is closed
             log.close();
         } finally {
             lock.writeLock().unlock();

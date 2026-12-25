@@ -17,12 +17,15 @@ public class Main {
                 System.err.println("WARNING: removed " + db.discardedBytes() + " damaged bytes from the end of " + path);
             }
             run(in, System.out, db);
+        } catch (IOException e) {
+            System.err.println("ERROR: " + e.getMessage());
+            System.exit(1);
         }
     }
 
     /** Reads one command per line until EXIT or end of input. Never throws on bad input. */
     static void run(BufferedReader in, PrintStream out, AppendDB db) throws IOException {
-        out.println("AppendDB ready. Commands: SET key value | GET key | DEL key | COMPACT | EXIT");
+        out.println("AppendDB ready. Commands: SET key value [EX seconds] | GET key | EXISTS key | KEYS | DEL key | COMPACT | EXIT");
         String line;
         while (true) {
             out.print("> ");
