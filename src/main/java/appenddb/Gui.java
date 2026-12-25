@@ -1,6 +1,7 @@
 package appenddb;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.GridLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -92,8 +93,18 @@ public class Gui {
             }
         });
         delete.addActionListener(e -> {
+            String name = key.getText();
+            String stored = db.get(name);
+            if (stored == null) {
+                status.setText("No such key");
+                return;
+            }
+            if (!confirmDelete(status.getTopLevelAncestor(), name, stored)) {
+                status.setText("Kept " + name);
+                return;
+            }
             try {
-                status.setText(db.delete(key.getText()) ? "Deleted " + key.getText() : "No such key");
+                status.setText(db.delete(name) ? "Deleted " + name : "No such key");
                 refresh.run();
             } catch (UncheckedIOException ex) {
                 status.setText("Could not delete: " + ex.getMessage());
@@ -152,6 +163,17 @@ public class Gui {
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
         return frame;
+    }
+
+    /** Asks first, because a delete cannot be undone. Cancel is preselected, so Enter keeps the key. */
+    private static boolean confirmDelete(Component parent, String key, String value) {
+        String shown = value.length() > 80 ? value.substring(0, 80) + "..." : value;
+        Object[] options = {"Delete", "Cancel"};
+        int choice = JOptionPane.showOptionDialog(parent,
+                "Are you sure you want to delete this key?\n\nKey: " + key + "\nValue: " + shown.replace('\n', ' '),
+                "Delete confirmation", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                null, options, options[1]);
+        return choice == 0; // closing the dialog counts as Cancel
     }
 
     private static JPanel labelled(String text, JTextField field) {
