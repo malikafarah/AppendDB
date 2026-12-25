@@ -1,6 +1,6 @@
 # AppendDB
 
-A small key-value database built using Java. It stores every change in an append-only log file, keeps only the position and length of each value in memory, and supports log compaction.
+A small key-value database built using Java. It stores every change in an append-only log file, keeps the current data in a sorted in-memory table (the MemTable), and supports log compaction.
 
 AppendDB can be used through a command-line interface or a TCP server.
 
@@ -445,10 +445,10 @@ Whenever a SET or DELETE operation is performed, AppendDB follows these steps:
 2. **Calculate the checksum:** Generate the CRC32 checksum of the body.
 3. **Write the record:** Append the complete record to the log file in one write call.
 4. **Sync the file:** Force the written data to be synchronized with the storage device.
-5. **Update the index:** Update the in-memory index only after the write and sync succeed.
+5. **Update the MemTable:** Update the map only after the write and sync succeed.
 6. **Return success:** Send `OK` to the user.
 
-The index is updated only after the data is successfully written and synced.
+The MemTable is updated only after the data is successfully written and synced.
 
 This prevents the database from reporting a successful operation when the corresponding record was not saved successfully.
 
@@ -458,15 +458,9 @@ If writing or syncing fails, AppendDB attempts to restore the file to its previo
 
 When AppendDB starts, it reads the existing log file from the beginning.
 
-It rebuilds the in-memory index by processing each record.
-
-The index stores:
-
-- The key.
-- The position of its value in the file.
-- The length of its value.
-
-It does not store the complete value in memory.
+It rebuilds the MemTable by processing each record. The MemTable is a sorted map that holds, for each
+key, its value and expiry time, or a marker saying it was deleted. `GET` is answered from this map
+without reading the file, so all data must fit in memory.
 
 For example:
 
@@ -478,11 +472,11 @@ SET city Delhi
 SET name Sarah
 ```
 
-The index will contain:
+The MemTable will contain:
 
 ```text
-name → Position and length of Sarah
-city → Position and length of Delhi
+city → Delhi
+name → Sarah
 ```
 
 The latest record for each key determines its current value.
@@ -557,11 +551,8 @@ In this situation:
 
 Checksums are verified only when the database opens.
 
-During normal GET operations, AppendDB reads only the required value.
-
-It does not recalculate the checksum for every GET.
-
-Therefore, if data becomes damaged while the database is running, the damage might not be detected until the next restart.
+`GET` is answered from memory, so damage to the file while the database is running is not noticed
+until the next restart.
 
 ---
 
@@ -615,7 +606,7 @@ An atomic move means the replacement happens as one operation rather than gradua
 
 **Step 4: Reopen the database**
 
-Opens the new log file and rebuilds the in-memory index.
+Opens the new log file and rebuilds the MemTable.
 
 ### 8.2 What happens if the program crashes during compaction?
 
@@ -728,7 +719,7 @@ The Read-Write Lock prevents these problems.
 | UTF-8 | Converts text into bytes |
 | Big-endian | Stores the most significant byte first |
 | CRC32 | Detects accidental data corruption |
-| In-memory index | Stores the position and length of each value |
+| MemTable | Sorted in-memory map of each key to its value, or to a deletion marker |
 | Durability | Ensures successful writes are synchronized to storage |
 | Recovery | Removes incomplete or corrupted records |
 | Truncation | Cuts the file back to a specified length |
@@ -747,7 +738,7 @@ It supports SET (with optional expiry), GET, EXISTS, KEYS, DEL, COMPACT and EXIT
 
 Every change is stored as a binary record containing a header, operation, key, value, and checksum.
 
-The database maintains an in-memory index containing the positions and lengths of values rather than storing all values in memory.
+The database keeps a MemTable, a sorted map in memory holding each key with its value or a deletion marker. Every change is logged before the map is updated.
 
 When the database starts, it reads the log, validates records, checks checksums, and rebuilds the index. If it encounters an incomplete or corrupted record, it restores the file to the last valid record.
 

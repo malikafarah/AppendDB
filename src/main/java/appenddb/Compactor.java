@@ -14,19 +14,19 @@ class Compactor {
         return log.resolveSibling(log.getFileName() + ".compact");
     }
 
-    /** Writes one SET per live key to the target and syncs it. Deleted, old and expired values are left behind. */
-    static void copyLive(Map<String, RecordPositions> index, LogFile from, Path target, long now)
-            throws IOException {
+    /**
+     * Writes one SET per live key to the target and syncs it. Old values, expired values and
+     * tombstones are left behind: there is no older file in which a deleted key could reappear.
+     */
+    static void writeLive(Map<String, Entry> memTable, Path target, long now) throws IOException {
         // A leftover file would keep its old records, which could bring deleted keys back.
         Files.deleteIfExists(target);
         try (LogFile to = new LogFile(target)) {
-            for (Map.Entry<String, RecordPositions> entry : index.entrySet()) {
-                RecordPositions where = entry.getValue();
-                if (where.expiredAt(now)) {
-                    continue;
+            for (Map.Entry<String, Entry> pair : memTable.entrySet()) {
+                Entry entry = pair.getValue();
+                if (entry.liveAt(now)) {
+                    to.appendWithoutSync(LogRecord.set(pair.getKey(), entry.value(), entry.expiresAt()));
                 }
-                String value = from.read(where); // one value in memory at a time
-                to.appendWithoutSync(LogRecord.set(entry.getKey(), value, where.expiresAt()));
             }
             to.sync(); // once for the whole file, and always before it replaces the log
         }
