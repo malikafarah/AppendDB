@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -21,13 +23,20 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 public class AppendDB implements Closeable {
     private final Map<String, RecordPositions> index = new HashMap<>();
     private final Path path;
+    private final Clock clock;
     private LogFile log; // replaced by compact()
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final long discardedBytes;
 
     /** Opens the log at the given path, creating it if needed, and rebuilds the index from it. */
     public AppendDB(Path path) throws IOException {
+        this(path, Clock.systemUTC());
+    }
+
+    /** As above, reading the time for expiry from the given clock. */
+    public AppendDB(Path path, Clock clock) throws IOException {
         this.path = path;
+        this.clock = clock;
         // Left by an interrupted compaction. The swap never happened, so the log is still complete.
         Files.deleteIfExists(Compactor.temporaryFor(path));
         discardedBytes = open();
@@ -57,7 +66,7 @@ public class AppendDB implements Closeable {
             long before = log.size();
             Path temporary = Compactor.temporaryFor(path);
             try {
-                Compactor.copyLive(index, log, temporary);
+                Compactor.copyLive(index, log, temporary, clock.millis());
                 log.close(); // Windows will not replace a file that is still open
                 try {
                     Compactor.swap(temporary, path);
@@ -81,11 +90,25 @@ public class AppendDB implements Closeable {
     }
 
     public void set(String key, String value){
+        store(key, value, LogRecord.NEVER);
+    }
+
+    /** Stores a value that stops existing once the given time has passed. */
+    public void set(String key, String value, Duration timeToLive){
+        if (timeToLive.isZero() || timeToLive.isNegative()) {
+            throw new IllegalArgumentException("expiry time must be positive");
+        }
+        // The log gets the moment of expiry, not the duration, so a restart does not reset it.
+        // The exact methods throw instead of wrapping around to a time in the past.
+        store(key, value, Math.addExact(clock.millis(), timeToLive.toMillis()));
+    }
+
+    private void store(String key, String value, long expiresAt){
         Objects.requireNonNull(key, "key must not be null");
         Objects.requireNonNull(value, "value must not be null");
         lock.writeLock().lock();
         try {
-            write(LogRecord.set(key, value));
+            write(LogRecord.set(key, value, expiresAt));
         } finally {
             lock.writeLock().unlock();
         }
@@ -96,7 +119,7 @@ public class AppendDB implements Closeable {
         // Held during the read too, so compaction cannot move the value after we look it up.
         lock.readLock().lock();
         try {
-            RecordPositions where = index.get(key);
+            RecordPositions where = live(key);
             return where == null ? null : log.read(where);
         } catch (IOException e) {
             throw new UncheckedIOException("could not read from the log", e);
@@ -109,7 +132,7 @@ public class AppendDB implements Closeable {
         Objects.requireNonNull(key, "key must not be null");
         lock.readLock().lock();
         try {
-            return index.containsKey(key);
+            return live(key) != null;
         } finally {
             lock.readLock().unlock();
         }
@@ -119,7 +142,14 @@ public class AppendDB implements Closeable {
     public Set<String> keys(){
         lock.readLock().lock();
         try {
-            return new HashSet<>(index.keySet());
+            long now = clock.millis();
+            Set<String> keys = new HashSet<>();
+            index.forEach((key, where) -> {
+                if (!where.expiredAt(now)) {
+                    keys.add(key);
+                }
+            });
+            return keys;
         } finally {
             lock.readLock().unlock();
         }
@@ -130,7 +160,7 @@ public class AppendDB implements Closeable {
         // One lock for check and write, or two threads could both report deleting the same key.
         lock.writeLock().lock();
         try {
-            if (!index.containsKey(key)) {
+            if (live(key) == null) {
                 return false; // nothing to remove, so nothing to log
             }
             write(LogRecord.delete(key));
@@ -138,6 +168,12 @@ public class AppendDB implements Closeable {
         } finally {
             lock.writeLock().unlock();
         }
+    }
+
+    /** The entry for a key, or null if there is none or it has expired. Needs a lock. */
+    private RecordPositions live(String key) {
+        RecordPositions where = index.get(key);
+        return where == null || where.expiredAt(clock.millis()) ? null : where;
     }
 
     /** Log first, then memory: if the disk write fails, the index is left unchanged. */
