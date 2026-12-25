@@ -743,7 +743,7 @@ The Read-Write Lock prevents these problems.
 
 AppendDB is a lightweight Java-based key-value database that uses an append-only log for storing data.
 
-It supports SET, GET, DEL, COMPACT, and EXIT operations.
+It supports SET (with optional expiry), GET, EXISTS, KEYS, DEL, COMPACT and EXIT operations.
 
 Every change is stored as a binary record containing a header, operation, key, value, and checksum.
 
