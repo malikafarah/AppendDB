@@ -238,4 +238,12 @@ class WebAppTest {
         mvc.perform(post("/save").with(user("alice")).param("key", "k").param("value", "v"))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void theDashboardOffersQuickAddAndCopy() throws Exception {
+        save("sam", "notes", "a \"quoted\" link");
+        mvc.perform(get("/").with(user("sam")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Quick add")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-value=\"a &quot;quoted&quot; link\"")));
+    }
 }

@@ -63,6 +63,8 @@ A window for browsing, searching, saving, deleting and compacting, with one-clic
 
 A browser version with accounts: each person registers with a username and password (or uses Google), then adds, edits and deletes their own keys. Expiry can be set with one click: Never, 1 min, 1 hour or 1 day. Editing a key keeps its expiry unless you change it.
 
+On the dashboard, **Quick add** saves a key and value without opening another page, **Copy** puts a text value on the clipboard, and pressing `/` jumps to search.
+
 The **menu** switches between all keys, text, images and expiring keys, and opens the new-key page. The dashboard lists your keys; creating and editing happen on a separate page. You can also search key names and text, and sort by name, time left or size.
 
 **Collections** group related keys. Give a key a collection, such as `shop`, and it is stored as `shop:city`. Open a collection to see only its keys, or delete it as a whole. Any key written as `name:rest` is grouped the same way, so `school:city` and `shop:city` stay separate.

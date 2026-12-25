@@ -10,13 +10,20 @@
 <main>
   <th:block th:replace="~{menu :: top}"></th:block>
 
+  <form class="card quick" th:action="@{/save}" method="post">
+    <input type="hidden" name="collection" th:value="${open}">
+    <input name="key" required maxlength="140" pattern="\S+" placeholder="Key, such as dbms-notes" aria-label="Key">
+    <input name="value" required maxlength="10000" placeholder="Paste a link, note or date" aria-label="Value">
+    <button class="green">Quick add</button>
+  </form>
+
   <section class="card lilac">
     <h2 th:text="${open.isEmpty() ? 'My keys' : open} + ' (' + ${items.size()} + ')'">My keys</h2>
 
     <form class="search" th:action="@{/}" method="get" role="search">
       <input type="hidden" name="in" th:value="${open}">
       <input type="hidden" name="type" th:value="${type}">
-      <input name="q" type="search" th:value="${q}" placeholder="Search keys and text" aria-label="Search keys and text">
+      <input name="q" type="search" th:value="${q}" placeholder="Search keys and text (press /)" aria-label="Search keys and text">
       <select name="sort" aria-label="Sort by">
         <option value="" th:selected="${sort == ''}">Name</option>
         <option value="expiring" th:selected="${sort == 'expiring'}">Expiring first</option>
@@ -45,6 +52,7 @@
             <span class="badge" th:if="${item.secondsLeft != null}" th:text="${item.timeLeft} + ' left'"></span></small>
         </div>
         <div class="row">
+          <button type="button" class="copy" th:if="${!item.image}" th:data-value="${item.value}" aria-live="polite">Copy</button>
           <a class="button blue" th:href="@{/new(edit=${item.key})}">Edit</a>
           <form th:action="@{/delete}" method="post" onsubmit="return confirm('Delete this key? This cannot be undone.')">
             <input type="hidden" name="key" th:value="${item.key}">
@@ -60,5 +68,6 @@
     </form>
   </section>
 </main>
+<script th:src="@{/keys.js}"></script>
 </body>
 </html>
