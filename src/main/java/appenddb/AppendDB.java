@@ -8,12 +8,19 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
-/** A key-value store: values stay in an append-only log, and memory holds only where each one is. */
+/**
+ * A key-value store: values stay in an append-only log, and memory holds only where each one is.
+ *
+ * <p>Safe to share between threads. Reads run together under the read lock. Anything that changes the
+ * index or the log takes the write lock and runs alone.
+ */
 public class AppendDB implements Closeable {
     private final Map<String, RecordPositions> index = new HashMap<>();
     private final Path path;
     private LogFile log; // replaced by compact()
+    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final long discardedBytes;
 
     /** Opens the log at the given path, creating it if needed, and rebuilds the index from it. */
@@ -42,6 +49,8 @@ public class AppendDB implements Closeable {
      * @return how many bytes smaller the log became
      */
     public long compact() {
+        // Held throughout: no write can be missed by the copy, and no read can see the log closed.
+        lock.writeLock().lock();
         try {
             long before = log.size();
             Path temporary = Compactor.temporaryFor(path);
@@ -59,6 +68,8 @@ public class AppendDB implements Closeable {
             return before - log.size();
         } catch (IOException e) {
             throw new UncheckedIOException("compaction failed: " + e.getMessage(), e);
+        } finally {
+            lock.writeLock().unlock();
         }
     }
 
@@ -70,29 +81,41 @@ public class AppendDB implements Closeable {
     public void set(String key, String value){
         Objects.requireNonNull(key, "key must not be null");
         Objects.requireNonNull(value, "value must not be null");
-        write(LogRecord.set(key, value));
+        lock.writeLock().lock();
+        try {
+            write(LogRecord.set(key, value));
+        } finally {
+            lock.writeLock().unlock();
+        }
     }
 
     public String get(String key){
         Objects.requireNonNull(key, "key must not be null");
-        RecordPositions where = index.get(key);
-        if (where == null) {
-            return null;
-        }
+        // Held during the read too, so compaction cannot move the value after we look it up.
+        lock.readLock().lock();
         try {
-            return log.read(where);
+            RecordPositions where = index.get(key);
+            return where == null ? null : log.read(where);
         } catch (IOException e) {
             throw new UncheckedIOException("could not read from the log", e);
+        } finally {
+            lock.readLock().unlock();
         }
     }
 
     public boolean delete(String key){
         Objects.requireNonNull(key, "key must not be null");
-        if (!index.containsKey(key)) {
-            return false; // nothing to remove, so nothing to log
+        // One lock for check and write, or two threads could both report deleting the same key.
+        lock.writeLock().lock();
+        try {
+            if (!index.containsKey(key)) {
+                return false; // nothing to remove, so nothing to log
+            }
+            write(LogRecord.delete(key));
+            return true;
+        } finally {
+            lock.writeLock().unlock();
         }
-        write(LogRecord.delete(key));
-        return true;
     }
 
     /** Log first, then memory: if the disk write fails, the index is left unchanged. */
@@ -116,6 +139,11 @@ public class AppendDB implements Closeable {
 
     @Override
     public void close() throws IOException {
-        log.close();
+        lock.writeLock().lock();
+        try {
+            log.close();
+        } finally {
+            lock.writeLock().unlock();
+        }
     }
 }

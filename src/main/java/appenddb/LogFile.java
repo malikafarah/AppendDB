@@ -1,10 +1,12 @@
 package appenddb;
 
 import java.io.Closeable;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.function.BiConsumer;
@@ -82,12 +84,21 @@ class LogFile implements Closeable {
         return new RecordPositions(end + buffer.capacity() - value.length, value.length);
     }
 
-    /** Reads one value. The position must come from append or replay. */
+    /**
+     * Reads one value. The position must come from append or replay.
+     *
+     * <p>Safe for several threads at once: each read names its own position instead of seeking the
+     * file pointer they all share. It must still not overlap with a write or close.
+     */
     String read(RecordPositions where) throws IOException {
-        byte[] bytes = new byte[where.length()];
-        file.seek(where.position());
-        file.readFully(bytes);
-        return new String(bytes, StandardCharsets.UTF_8);
+        ByteBuffer buffer = ByteBuffer.allocate(where.length());
+        FileChannel channel = file.getChannel();
+        while (buffer.hasRemaining()) { // one call may return only part of the value
+            if (channel.read(buffer, where.position() + buffer.position()) < 0) {
+                throw new EOFException("log ended inside a value at byte " + where.position());
+            }
+        }
+        return new String(buffer.array(), StandardCharsets.UTF_8);
     }
 
     /**

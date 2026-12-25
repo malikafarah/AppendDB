@@ -6,7 +6,7 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.file.Path;
 
-/** Command-line front end: parses text and prints results. All data handling lives in AppendDB. */
+/** Command-line front end: reads lines and hands them to Command. */
 public class Main {
 
     public static void main(String[] args) throws IOException {
@@ -33,61 +33,12 @@ public class Main {
                 return;
             }
             try {
-                if (!handle(line.trim(), out, db)) {
+                if (!Command.execute(line.trim(), out, db)) {
                     return;
                 }
             } catch (RuntimeException e) {
                 out.println("ERROR: " + e.getMessage());
             }
         }
-    }
-
-    /** Executes one line. Returns false when the program should exit. */
-    private static boolean handle(String line, PrintStream out, AppendDB db) {
-        if (line.isEmpty()) {
-            return true;
-        }
-        // Limit 3 keeps everything after the key together, so "SET city New Delhi" stores "New Delhi".
-        String[] parts = line.split("\\s+", 3);
-        String command = parts[0].toUpperCase();
-
-        switch (command) {
-            case "SET" -> {
-                if (parts.length < 3) {
-                    out.println("ERROR: usage: SET key value");
-                } else {
-                    db.set(parts[1], parts[2]);
-                    out.println("OK");
-                }
-            }
-            case "GET" -> {
-                if (parts.length != 2) {
-                    out.println("ERROR: usage: GET key");
-                } else {
-                    String value = db.get(parts[1]);
-                    out.println(value == null ? "(not found)" : value);
-                }
-            }
-            case "DEL" -> {
-                if (parts.length != 2) {
-                    out.println("ERROR: usage: DEL key");
-                } else {
-                    out.println(db.delete(parts[1]) ? "OK" : "(not found)");
-                }
-            }
-            case "COMPACT" -> {
-                if (parts.length != 1) {
-                    out.println("ERROR: usage: COMPACT");
-                } else {
-                    out.println("OK (freed " + db.compact() + " bytes)");
-                }
-            }
-            case "EXIT" -> {
-                out.println("Bye.");
-                return false;
-            }
-            default -> out.println("ERROR: unknown command '" + parts[0] + "'. Use SET, GET, DEL, COMPACT or EXIT.");
-        }
-        return true;
     }
 }
