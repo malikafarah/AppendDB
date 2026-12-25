@@ -129,6 +129,40 @@ public class AppendDB implements Closeable {
         store(key, value, Math.addExact(clock.millis(), timeToLive.toMillis()));
     }
 
+    /**
+     * Changes the value of an existing key and leaves its expiry time as it is.
+     *
+     * @return false, storing nothing, if the key does not exist or has expired
+     */
+    public boolean replaceValue(String key, String value){
+        Objects.requireNonNull(key, "key must not be null");
+        Objects.requireNonNull(value, "value must not be null");
+        lock.writeLock().lock(); // one lock for both steps, so the expiry cannot change in between
+        try {
+            Entry entry = live(key);
+            if (entry == null) {
+                return false;
+            }
+            write(LogRecord.set(key, value, entry.expiresAt()));
+            return true;
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    /** How long until the key expires, or null if it does not expire or does not exist. */
+    public Duration timeToLive(String key){
+        Objects.requireNonNull(key, "key must not be null");
+        lock.readLock().lock();
+        try {
+            Entry entry = live(key);
+            return entry == null || entry.expiresAt() == LogRecord.NEVER
+                    ? null : Duration.ofMillis(entry.expiresAt() - clock.millis());
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
     private void store(String key, String value, long expiresAt){
         Objects.requireNonNull(key, "key must not be null");
         Objects.requireNonNull(value, "value must not be null");
