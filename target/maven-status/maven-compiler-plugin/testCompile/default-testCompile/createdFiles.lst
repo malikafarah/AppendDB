@@ -1,0 +1,5 @@
+appenddb\CompactionTest.class
+appenddb\ConcurrencyTest.class
+appenddb\AppendDBTest.class
+appenddb\RecoveryTest.class
+appenddb\CommandTest.class

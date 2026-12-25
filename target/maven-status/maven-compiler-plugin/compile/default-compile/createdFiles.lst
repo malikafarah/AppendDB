@@ -1,0 +1,8 @@
+appenddb\LogFile.class
+appenddb\LogRecord.class
+appenddb\RecordPositions.class
+appenddb\AppendDB.class
+appenddb\Server.class
+appenddb\Main.class
+appenddb\Command.class
+appenddb\Compactor.class
