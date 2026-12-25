@@ -3,78 +3,130 @@ package appenddb;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.BufferUnderflowException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.function.Consumer;
+import java.util.zip.CRC32;
 
 /**
- * Append-only file of records. Each record is:
+ * Append-only file of records. Each record is a header followed by a body:
  *
  * <pre>
- * op (1 byte) | key length (4 bytes) | key | value length (4 bytes) | value
+ * header: body length (4 bytes) | CRC32 of the body (4 bytes)
+ * body:   op (1 byte) | key length (4 bytes) | key | value length (4 bytes) | value
  * </pre>
  *
  * Lengths count UTF-8 bytes, not characters.
  */
 class LogFile implements Closeable {
+    private static final int HEADER_BYTES = 2 * Integer.BYTES;
+    private static final int MIN_BODY_BYTES = 1 + 2 * Integer.BYTES; // empty key and value
+
     private final RandomAccessFile file;
 
     LogFile(Path path) throws IOException {
         file = new RandomAccessFile(path.toFile(), "rw");
     }
 
-    /** Adds one record at the end. Existing bytes are never changed. */
+    /** Adds one record at the end and returns only once it has been synced to disk. */
     void append(LogRecord record) throws IOException {
         byte[] key = record.key().getBytes(StandardCharsets.UTF_8);
         byte[] value = record.value().getBytes(StandardCharsets.UTF_8);
+        int bodyLength = MIN_BODY_BYTES + key.length + value.length;
+
+        // Assemble the whole record in memory so it reaches the file in one write.
+        ByteBuffer buffer = ByteBuffer.allocate(HEADER_BYTES + bodyLength);
+        buffer.position(HEADER_BYTES);
+        buffer.put((byte) record.op().code);
+        buffer.putInt(key.length).put(key);
+        buffer.putInt(value.length).put(value);
+        buffer.putInt(0, bodyLength);
+        buffer.putInt(Integer.BYTES, checksum(buffer.array(), HEADER_BYTES, bodyLength));
 
         long end = file.length();
         file.seek(end);
         try {
-            file.writeByte(record.op().code);
-            file.writeInt(key.length);
-            file.write(key);
-            file.writeInt(value.length);
-            file.write(value);
+            file.write(buffer.array());
+            file.getFD().sync(); // without this the bytes may still be only in the OS cache
         } catch (IOException e) {
-            file.setLength(end); // drop the half-written record so later appends stay readable
+            file.setLength(end); // drop the failed record so later appends stay readable
             throw e;
         }
     }
 
-    /** Passes every record to the consumer, oldest first. */
-    void replay(Consumer<LogRecord> consumer) throws IOException {
+    /**
+     * Passes every good record to the consumer, oldest first. At the first incomplete or
+     * mismatched record, cuts the file back to the end of the last good one.
+     *
+     * @return the number of bytes cut off, 0 for a healthy log
+     */
+    long replay(Consumer<LogRecord> consumer) throws IOException {
+        long length = file.length();
+        long good = 0;
         file.seek(0);
-        while (file.getFilePointer() < file.length()) {
-            long start = file.getFilePointer();
-            int code = file.readByte();
+        while (length - good >= HEADER_BYTES) {
+            int bodyLength = file.readInt();
+            int expected = file.readInt();
+            // Check before allocating: a damaged length could be negative or gigabytes.
+            if (bodyLength < MIN_BODY_BYTES || bodyLength > length - good - HEADER_BYTES) {
+                break;
+            }
+            byte[] body = new byte[bodyLength];
+            file.readFully(body);
+            if (checksum(body, 0, bodyLength) != expected) {
+                break;
+            }
+            consumer.accept(decode(body, good));
+            good += HEADER_BYTES + bodyLength;
+        }
+        if (good < length) {
+            file.setLength(good);
+            file.getFD().sync();
+        }
+        return length - good;
+    }
+
+    /**
+     * Reads a body whose checksum matched. If it still makes no sense, it was not damaged in
+     * storage but written by different code, so fail instead of cutting it off.
+     */
+    private static LogRecord decode(byte[] body, long offset) throws IOException {
+        ByteBuffer buffer = ByteBuffer.wrap(body);
+        try {
+            int code = buffer.get();
             LogRecord.Op op = switch (code) {
                 case 1 -> LogRecord.Op.SET;
                 case 2 -> LogRecord.Op.DELETE;
-                default -> throw corrupt(start);
+                default -> throw unreadable(offset);
             };
-            String key = readString(start);
-            String value = readString(start);
-            consumer.accept(new LogRecord(op, key, value));
+            String key = readString(buffer);
+            String value = readString(buffer);
+            if (buffer.hasRemaining()) {
+                throw unreadable(offset);
+            }
+            return new LogRecord(op, key, value);
+        } catch (BufferUnderflowException | IndexOutOfBoundsException e) {
+            throw unreadable(offset);
         }
     }
 
-    private String readString(long recordStart) throws IOException {
-        if (file.length() - file.getFilePointer() < Integer.BYTES) {
-            throw corrupt(recordStart);
-        }
-        int length = file.readInt();
-        // Check before allocating: a damaged length could be negative or gigabytes.
-        if (length < 0 || length > file.length() - file.getFilePointer()) {
-            throw corrupt(recordStart);
-        }
-        byte[] bytes = new byte[length];
-        file.readFully(bytes);
-        return new String(bytes, StandardCharsets.UTF_8);
+    private static String readString(ByteBuffer buffer) {
+        int length = buffer.getInt();
+        String text = new String(buffer.array(), buffer.position(), length, StandardCharsets.UTF_8);
+        buffer.position(buffer.position() + length);
+        return text;
     }
 
-    private static IOException corrupt(long offset) {
-        return new IOException("corrupt or incomplete log record at byte " + offset);
+    private static int checksum(byte[] bytes, int offset, int length) {
+        CRC32 crc = new CRC32();
+        crc.update(bytes, offset, length);
+        return (int) crc.getValue();
+    }
+
+    private static IOException unreadable(long offset) {
+        return new IOException("unreadable log record at byte " + offset);
     }
 
     @Override

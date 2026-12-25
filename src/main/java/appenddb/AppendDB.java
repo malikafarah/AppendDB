@@ -12,16 +12,22 @@ import java.util.Objects;
 public class AppendDB implements Closeable {
     private final Map<String, String> data = new HashMap<>();
     private final LogFile log;
+    private final long discardedBytes;
 
     /** Opens the log at the given path, creating it if needed, and rebuilds the map from it. */
     public AppendDB(Path path) throws IOException {
         log = new LogFile(path);
         try {
-            log.replay(this::apply);
+            discardedBytes = log.replay(this::apply);
         } catch (IOException | RuntimeException e) {
             log.close();
             throw e;
         }
+    }
+
+    /** How many damaged bytes were cut from the end of the log when it was opened. */
+    public long discardedBytes() {
+        return discardedBytes;
     }
 
     public void set(String key, String value){

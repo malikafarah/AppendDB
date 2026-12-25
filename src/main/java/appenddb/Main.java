@@ -13,6 +13,9 @@ public class Main {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         Path path = Path.of(args.length > 0 ? args[0] : "appenddb.log");
         try (AppendDB db = new AppendDB(path)) {
+            if (db.discardedBytes() > 0) {
+                System.err.println("WARNING: removed " + db.discardedBytes() + " damaged bytes from the end of " + path);
+            }
             run(in, System.out, db);
         }
     }
