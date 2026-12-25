@@ -180,3 +180,10 @@ footer a { color: var(--sky); }
 .reply { color: #cfbff7; }
 .reply::after { content: ""; display: inline-block; width: 8px; height: 15px; margin-left: 6px; background: #cfbff7; vertical-align: text-bottom; animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
+
+/* Phones: the logo and main button share the first row, the links sit together below. */
+@media (max-width: 560px) {
+  .appbar nav { column-gap: 16px; }
+  .appbar nav::after { content: ""; width: 100%; }
+  .appbar .link { order: 1; padding-block: 8px; }
+}
