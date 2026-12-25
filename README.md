@@ -1,149 +1,732 @@
 # AppendDB
 
-A small key-value database in Java. Every change is appended to a log file, memory holds only the
-position of each value, and the log can be compacted. It can be used from a console or over TCP.
+A small key-value database built using Java. It stores every change in an append-only log file, keeps only the position and length of each value in memory, and supports log compaction.
 
-## Running it
+AppendDB can be used through a command-line interface or a TCP server.
 
-Requires Java 21 or later.
+---
 
-```
+## 1. Requirements
+
+- Java 21 or later.
+- Maven (optional, for running tests).
+
+## 2. Running AppendDB
+
+### Compile the project
+
+```bash
 javac -d target/classes src/main/java/appenddb/*.java
-
-java -cp target/classes appenddb.Main   [log-file]
-java -cp target/classes appenddb.Server [port] [log-file]
 ```
 
-The log file defaults to `appenddb.log` in the current folder, and the port to 7070. To set the log
-file for the server, give the port too.
+### Run the console application
 
-With Maven installed, `mvn test` runs the tests.
-
-**Run only one program on a log file at a time.** Nothing prevents a second one from opening it, and
-that can damage the log.
-
-### Using the server
-
-```
-telnet localhost 7070      # or: ncat localhost 7070
+```bash
+java -cp target/classes appenddb.Main
 ```
 
-- It accepts connections from the same computer only. There is no password.
-- Send one command per line, in UTF-8. A line runs only once its newline arrives, so a command cut
-  off by a disconnect is ignored.
-- A line can be at most 1 MiB. A longer one closes the connection.
-- It serves 16 clients at once. Further clients wait until one leaves.
-- Press Ctrl+C to stop it.
+You can optionally provide a custom log file:
 
-## Commands
+```bash
+java -cp target/classes appenddb.Main mydata.log
+```
 
-| Command | What it does | Reply |
+### Run the TCP server
+
+```bash
+java -cp target/classes appenddb.Server
+```
+
+You can optionally provide a port and log file:
+
+```bash
+java -cp target/classes appenddb.Server 8080 mydata.log
+```
+
+### Default settings
+
+| Setting | Default |
+|---|---|
+| Log file | `appenddb.log` |
+| Server port | `7070` |
+| Java version | 21 or later |
+
+### Run tests
+
+If Maven is installed:
+
+```bash
+mvn test
+```
+
+**Important:** Only one program should use a particular log file at a time. AppendDB does not prevent multiple programs from opening the same file, which could damage the log.
+
+---
+
+## 3. Using the TCP Server
+
+Connect to the running server using:
+
+```bash
+telnet localhost 7070
+```
+
+Alternatively:
+
+```bash
+ncat localhost 7070
+```
+
+### Server rules
+
+- Accepts connections only from the same computer.
+- Does not require a password.
+- Accepts one command per line.
+- Commands must use UTF-8 encoding.
+- A command runs only after its newline character arrives.
+- If a client disconnects before sending the newline, the incomplete command is ignored.
+- Maximum command size is 1 MiB (1,048,576 bytes).
+- A command exceeding this limit causes the connection to close.
+- Supports up to 16 simultaneous clients. Additional clients wait until an existing client disconnects.
+- Press `Ctrl+C` to stop the server.
+
+---
+
+## 4. Available Commands
+
+AppendDB supports five commands.
+
+| Command | Description | Response |
 |---|---|---|
-| `SET key value` | Stores the value, replacing any earlier one | `OK` |
-| `GET key` | Looks up a key | the value, or `(not found)` |
-| `DEL key` | Removes a key | `OK`, or `(not found)` |
-| `COMPACT` | Rewrites the log with only the live data | `OK (freed N bytes)` |
-| `EXIT` | Ends the console program, or this client's connection | `Bye.` |
+| `SET key value` | Stores a value or replaces an existing value | `OK` |
+| `GET key` | Retrieves a value | Value or `(not found)` |
+| `DEL key` | Deletes a key | `OK` or `(not found)` |
+| `COMPACT` | Removes unnecessary old records | `OK (freed N bytes)` |
+| `EXIT` | Exits the console or disconnects the client | `Bye.` |
 
-A mistake or a failed operation gets a reply starting with `ERROR:`.
+### 4.1 SET
 
-- Command names are not case-sensitive. Keys are.
-- A key cannot contain spaces.
-- A value is the rest of the line, so it can contain spaces. Spaces at the start and end are dropped.
+Stores a key-value pair.
 
+```text
+SET city New Delhi
 ```
-> SET city New Delhi
+
+Response:
+
+```text
 OK
-> GET city
+```
+
+If the key already exists, the new value replaces the old value logically. A new record is appended to the log; the old record is not modified.
+
+### 4.2 GET
+
+Retrieves the value associated with a key.
+
+```text
+GET city
+```
+
+Response:
+
+```text
 New Delhi
-> DEL city
-OK
-> GET city
+```
+
+If the key does not exist:
+
+```text
 (not found)
 ```
 
-The `>` prompt appears in the console only.
+### 4.3 DEL
 
-## Record format
+Deletes a key from the database.
 
-The log is a sequence of records with nothing between them. Each `SET` or `DEL` adds one at the end,
-and existing records are never edited. A `DEL` of a missing key writes nothing.
-
-| Part | Field | Size in bytes | Contents |
-|---|---|---|---|
-| Header | body length | 4 | number of bytes in the body |
-| Header | checksum | 4 | CRC32 of the body |
-| Body | operation | 1 | `1` = set, `2` = delete |
-| Body | key length | 4 | number of bytes in the key |
-| Body | key | key length | UTF-8 text |
-| Body | value length | 4 | number of bytes in the value, `0` for delete |
-| Body | value | value length | UTF-8 text |
-
-Numbers are big-endian integers. Lengths count bytes, not characters. Because every field has a known
-length, keys and values need no separators or escaping.
-
-`SET a 1` is stored as these 19 bytes:
-
-```
-00 00 00 0b   body length = 11
-87 13 88 1c   CRC32 of the body
-01            set
-00 00 00 01   key length = 1
-61            "a"
-00 00 00 01   value length = 1
-31            "1"
+```text
+DEL city
 ```
 
-The format has no version number. Logs written before checksums were added look damaged to this
-version and **are emptied when opened**.
+Response:
 
-## Durability and recovery
+```text
+OK
+```
 
-### Writing
+If the key does not exist:
 
-A record is assembled in memory, written in one call and synced to disk before `OK` is returned. The
-index is updated only after that succeeds. If the write or sync fails, the file is cut back to its
-previous length.
+```text
+(not found)
+```
 
-### Opening the log
+Deletion is performed by appending a DELETE record to the log. The old record remains in the file until compaction.
 
-The database reads the log from the start and rebuilds its index, a map from each key to the position
-and length of its value. A record is rejected if:
+If the key does not exist, no new record is written.
 
-- the file ends before the header or body is complete,
-- the body length is impossible, or
-- the checksum does not match the body.
+### 4.4 COMPACT
 
-At the first rejected record, **the file is cut back to the end of the last good one**, and a warning
-says how many bytes were removed. This handles a program or computer that stopped partway through a
-write.
+Removes old or deleted records that are no longer needed.
 
-It also means that damage in the middle of the log removes every record after it, including good
-ones. If that data matters, copy the file before opening it.
+For example, the log might contain:
 
-A record with a correct checksum but contents that cannot be understood, such as an unknown
-operation, is treated differently: opening fails and the file is left unchanged.
+```text
+SET city Delhi
+SET city Mumbai
+SET age 20
+DEL age
+```
 
-Checksums are checked only while opening. `GET` reads just the value, so damage that happens while the
-database is running is not noticed until the next start.
+Only the latest active data is required.
 
-## Compaction
+After compaction:
 
-Overwritten and deleted records stay in the log until `COMPACT` removes them:
+```text
+SET city Mumbai
+```
 
-1. Write each live key and value to `<log>.compact`, next to the log.
-2. Sync that file.
-3. Close the log and atomically move the new file over it.
-4. Reopen it and rebuild the index.
+The response indicates how many bytes were freed:
 
-If the program stops before the move, the old log is still complete, and the leftover `.compact` file
-is deleted at the next start. The move leaves either the old file or the new one, never a mixture.
+```text
+OK (freed N bytes)
+```
 
-The folder itself is not synced after the move. On some file systems, a power failure just after
-`COMPACT` could bring back the old log and lose writes made since.
+### 4.5 EXIT
 
-## Thread safety
+Ends the console application or disconnects the current server client.
 
-One database can be shared between threads. Reads hold a read lock and can overlap. Writes,
-compaction and closing hold the write lock and run alone, so reads wait while a write syncs or a
-compaction runs.
+```text
+EXIT
+```
+
+Response:
+
+```text
+Bye.
+```
+
+### Command rules
+
+- Command names are case-insensitive. For example, `SET`, `set`, and `Set` work.
+- Keys are case-sensitive. For example, `city` and `City` are different keys.
+- Keys cannot contain spaces.
+- Values can contain spaces.
+- Spaces at the beginning and end of values are removed.
+- Each command must be entered on a separate line.
+- Errors and failed operations return a response beginning with `ERROR:`.
+
+### Example session
+
+```text
+> SET city New Delhi
+OK
+
+> GET city
+New Delhi
+
+> DEL city
+OK
+
+> GET city
+(not found)
+
+> EXIT
+Bye.
+```
+
+The `>` prompt appears only in the console application, not in TCP connections.
+
+---
+
+## 5. How AppendDB Stores Data
+
+AppendDB uses an **append-only log**.
+
+This means every SET or DELETE operation creates a new record at the end of the file.
+
+Existing records are never directly edited.
+
+For example:
+
+Initially:
+
+```text
+SET city Delhi
+```
+
+The log contains:
+
+```text
+SET city Delhi
+```
+
+After updating the city:
+
+```text
+SET city Mumbai
+```
+
+The log contains:
+
+```text
+SET city Delhi
+SET city Mumbai
+```
+
+Both records remain in the file, but the latest record determines the current value.
+
+When `GET city` is executed, the database returns `Mumbai`.
+
+This approach makes writing simpler because the database does not need to search for and modify old records.
+
+---
+
+## 6. Record Format
+
+The log file stores records in binary format rather than ordinary readable text.
+
+Every record contains two sections:
+
+1. Header
+2. Body
+
+### 6.1 Record structure
+
+| Section | Field | Size | Description |
+|---|---|---:|---|
+| Header | Body length | 4 bytes | Total number of bytes in the body |
+| Header | Checksum | 4 bytes | CRC32 checksum of the body |
+| Body | Operation | 1 byte | `1` for SET, `2` for DELETE |
+| Body | Key length | 4 bytes | Number of bytes in the key |
+| Body | Key | Variable | UTF-8 encoded key |
+| Body | Value length | 4 bytes | Number of bytes in the value |
+| Body | Value | Variable | UTF-8 encoded value |
+
+### 6.2 Operation field
+
+The operation field identifies the type of record:
+
+- `1` = SET
+- `2` = DELETE
+
+For DELETE records, the value length is always `0`.
+
+### 6.3 Key and value lengths
+
+Key and value lengths are measured in bytes, not characters.
+
+AppendDB uses UTF-8 encoding.
+
+For example:
+
+- `A` occupies 1 byte.
+- `₹` occupies 3 bytes.
+- `😊` occupies 4 bytes.
+
+Therefore, the database calculates the actual UTF-8 byte length instead of using the number of characters.
+
+### 6.4 Why are lengths stored?
+
+Each field has a known length, allowing the database to identify where one field ends and the next begins.
+
+This means keys and values do not need separators or special escaping characters.
+
+For example:
+
+```text
+Key = city
+Value = New Delhi
+```
+
+The database stores:
+
+```text
+Key length   = 4
+Key          = city
+
+Value length = 9
+Value        = New Delhi
+```
+
+### 6.5 Checksum
+
+AppendDB uses CRC32 (Cyclic Redundancy Check) to detect accidental data corruption.
+
+The checksum is calculated from the record's body.
+
+When writing a record:
+
+1. Construct the body.
+2. Calculate its CRC32 checksum.
+3. Store the body length and checksum in the header.
+4. Write the complete record.
+
+When reading a record:
+
+1. Read the body.
+2. Calculate its CRC32 again.
+3. Compare it with the stored checksum.
+4. Reject the record if the checksums do not match.
+
+A checksum is used for error detection, not encryption or security.
+
+### 6.6 Byte order
+
+All integer fields are stored in big-endian format.
+
+This means the most significant byte is stored first.
+
+For example:
+
+```text
+Integer 1 = 00 00 00 01
+```
+
+Java's `RandomAccessFile.readInt()` and `writeInt()` use big-endian byte order by default.
+
+### 6.7 Example record: SET a 1
+
+The command:
+
+```text
+SET a 1
+```
+
+Is stored as 19 bytes:
+
+```text
+00 00 00 0b   Body length = 11 bytes
+87 13 88 1c   CRC32 checksum
+01            Operation = SET
+00 00 00 01   Key length = 1
+61            Key = "a"
+00 00 00 01   Value length = 1
+31            Value = "1"
+```
+
+The record has:
+
+- 8 bytes of header.
+- 11 bytes of body.
+- 19 bytes in total.
+
+### 6.8 Compatibility note
+
+The record format does not contain a version number.
+
+Older log files created before checksums were introduced do not match the current format.
+
+Such files are treated as damaged and are emptied when opened by this version.
+
+---
+
+## 7. Durability and Recovery
+
+This section explains how AppendDB protects stored data and handles incomplete or corrupted records.
+
+### 7.1 Writing data safely
+
+Whenever a SET or DELETE operation is performed, AppendDB follows these steps:
+
+1. **Prepare the record:** Convert the key and value into UTF-8 bytes and construct the binary record.
+2. **Calculate the checksum:** Generate the CRC32 checksum of the body.
+3. **Write the record:** Append the complete record to the log file in one write call.
+4. **Sync the file:** Force the written data to be synchronized with the storage device.
+5. **Update the index:** Update the in-memory index only after the write and sync succeed.
+6. **Return success:** Send `OK` to the user.
+
+The index is updated only after the data is successfully written and synced.
+
+This prevents the database from reporting a successful operation when the corresponding record was not saved successfully.
+
+If writing or syncing fails, AppendDB attempts to restore the file to its previous length by truncating the incomplete write.
+
+### 7.2 Opening an existing log file
+
+When AppendDB starts, it reads the existing log file from the beginning.
+
+It rebuilds the in-memory index by processing each record.
+
+The index stores:
+
+- The key.
+- The position of its value in the file.
+- The length of its value.
+
+It does not store the complete value in memory.
+
+For example:
+
+```text
+Log file:
+
+SET name Malika
+SET city Delhi
+SET name Sarah
+```
+
+The index will contain:
+
+```text
+name → Position and length of Sarah
+city → Position and length of Delhi
+```
+
+The latest record for each key determines its current value.
+
+### 7.3 When is a record considered damaged?
+
+A record is rejected if:
+
+1. The file ends before the complete header is available.
+2. The file ends before the complete body is available.
+3. The body length is invalid or impossible.
+4. The calculated checksum does not match the stored checksum.
+
+### 7.4 Recovery after an incomplete write
+
+Suppose the computer suddenly shuts down while a record is being written.
+
+The log might look like this:
+
+```text
+Record 1: Complete
+Record 2: Complete
+Record 3: Complete
+Record 4: Incomplete
+```
+
+When AppendDB starts again:
+
+1. It reads records from the beginning.
+2. It validates each record.
+3. It stops at the first rejected record.
+4. It truncates the file to the end of the last valid record.
+5. It displays a warning showing how many bytes were removed.
+
+After recovery:
+
+```text
+Record 1: Complete
+Record 2: Complete
+Record 3: Complete
+```
+
+This prevents incomplete records from affecting the database.
+
+**Important limitation:** If corruption occurs in the middle of the log, every record after that point is also removed, even if some later records are valid.
+
+If the data is important, make a copy of the log before opening it.
+
+### 7.5 Invalid contents versus corrupted records
+
+There are two different situations:
+
+**Situation 1: Corrupted record**
+
+- The checksum is incorrect.
+- The record is incomplete.
+- The body length is invalid.
+
+In this situation, the file is truncated to the last valid record.
+
+**Situation 2: Valid checksum but invalid contents**
+
+For example, the record contains an unknown operation number.
+
+In this situation:
+
+- Opening the database fails.
+- The file is not modified.
+- The invalid contents are not silently removed.
+
+### 7.6 When are checksums verified?
+
+Checksums are verified only when the database opens.
+
+During normal GET operations, AppendDB reads only the required value.
+
+It does not recalculate the checksum for every GET.
+
+Therefore, if data becomes damaged while the database is running, the damage might not be detected until the next restart.
+
+---
+
+## 8. Compaction
+
+Because AppendDB never modifies old records, the log file continuously grows.
+
+For example:
+
+```text
+SET city Delhi
+SET city Mumbai
+SET city Hyderabad
+DEL city
+SET age 20
+```
+
+Only the currently active data is needed.
+
+The earlier city records and deleted city record are unnecessary.
+
+**Compaction** solves this problem by rewriting the log file with only the latest active key-value pairs.
+
+### 8.1 How compaction works
+
+AppendDB performs four main steps:
+
+**Step 1: Create a temporary file**
+
+Creates a new file named:
+
+```text
+<log-file>.compact
+```
+
+This file is created in the same folder as the original log.
+
+**Step 2: Write live records**
+
+Copies only the currently active key-value pairs into the temporary file.
+
+Old values and deleted records are excluded.
+
+**Step 3: Sync and replace the original file**
+
+- Synchronizes the temporary file to storage.
+- Closes the original log file.
+- Atomically moves the temporary file over the original log file.
+
+An atomic move means the replacement happens as one operation rather than gradually mixing the old and new file contents.
+
+**Step 4: Reopen the database**
+
+Opens the new log file and rebuilds the in-memory index.
+
+### 8.2 What happens if the program crashes during compaction?
+
+AppendDB is designed to protect the original log during compaction.
+
+- If the program stops before the replacement happens, the original log remains complete.
+- The incomplete or leftover `.compact` file is deleted when the database starts again.
+- The atomic replacement ensures that the log is either the old file or the new file, never a mixture of both.
+
+### 8.3 Compaction limitation
+
+AppendDB synchronizes the temporary file before replacing the original file.
+
+However, it does not synchronize the containing folder after the move.
+
+Because of this, a power failure immediately after compaction could cause the old log file to reappear on some file systems.
+
+If that happens, writes made since the previous compaction could be lost.
+
+---
+
+## 9. Thread Safety
+
+Thread safety allows multiple threads to use the same database without interfering with one another.
+
+AppendDB uses a **Read-Write Lock** to control access.
+
+There are two types of locks.
+
+### 9.1 Read lock
+
+Used by operations that only read data, such as:
+
+```text
+GET key
+```
+
+Multiple threads can hold the read lock simultaneously.
+
+For example:
+
+```text
+Thread 1 → GET city
+Thread 2 → GET age
+Thread 3 → GET name
+```
+
+All three read operations can execute at the same time.
+
+### 9.2 Write lock
+
+Used by operations that modify the database:
+
+- SET
+- DEL
+- COMPACT
+- CLOSE
+
+Only one write operation can execute at a time.
+
+While a write operation is running:
+
+- Other writes must wait.
+- Reads must also wait.
+- The current write operation gets exclusive access.
+
+### 9.3 Why are locks necessary?
+
+Without locks, multiple threads could modify the file or index simultaneously.
+
+This could cause:
+
+- Incorrect index entries.
+- Conflicting writes.
+- Inconsistent database state.
+- Data corruption.
+
+The Read-Write Lock prevents these problems.
+
+### Thread safety summary
+
+| Operation | Lock | Can run simultaneously? |
+|---|---|---|
+| GET | Read lock | Yes, with other reads |
+| SET | Write lock | No |
+| DEL | Write lock | No |
+| COMPACT | Write lock | No |
+| CLOSE | Write lock | No |
+
+---
+
+## 10. Important Concepts at a Glance
+
+| Concept | Meaning |
+|---|---|
+| Key-value database | Stores data as key-value pairs |
+| Append-only log | Every change is added to the end of the file |
+| Binary storage | Stores records as bytes |
+| UTF-8 | Converts text into bytes |
+| Big-endian | Stores the most significant byte first |
+| CRC32 | Detects accidental data corruption |
+| In-memory index | Stores the position and length of each value |
+| Durability | Ensures successful writes are synchronized to storage |
+| Recovery | Removes incomplete or corrupted records |
+| Truncation | Cuts the file back to a specified length |
+| Compaction | Rewrites the log using only live data |
+| Atomic move | Replaces the old file without exposing a partially mixed file |
+| TCP server | Allows clients to communicate with the database |
+| Read-Write Lock | Allows concurrent reads but exclusive writes |
+
+---
+
+## 11. Project Summary
+
+AppendDB is a lightweight Java-based key-value database that uses an append-only log for storing data.
+
+It supports SET, GET, DEL, COMPACT, and EXIT operations.
+
+Every change is stored as a binary record containing a header, operation, key, value, and checksum.
+
+The database maintains an in-memory index containing the positions and lengths of values rather than storing all values in memory.
+
+When the database starts, it reads the log, validates records, checks checksums, and rebuilds the index. If it encounters an incomplete or corrupted record, it restores the file to the last valid record.
+
+Compaction removes outdated records by writing the latest active data into a temporary file and atomically replacing the original log.
+
+Finally, AppendDB uses Read-Write Locks to support safe access from multiple threads and provides both a console interface and a TCP server for interacting with the database.
