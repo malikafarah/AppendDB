@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 
@@ -15,8 +16,30 @@ import org.springframework.stereotype.Service;
  */
 @Service
 class UserData {
-    /** For an image, value is null and the picture is fetched separately. */
-    record Item(String key, String value, Long secondsLeft, boolean image) {}
+    /**
+     * For an image, value is null and the picture is fetched separately. Size is the number of stored
+     * characters, which for this data is close to the bytes of memory it takes.
+     */
+    record Item(String key, String value, Long secondsLeft, boolean image, int size) {
+        public String sizeText() {
+            return readableSize(image ? size * 3L / 4 : size); // Base64 is 4 characters per 3 bytes
+        }
+
+        public String timeLeft() {
+            return secondsLeft == null ? "" : readableTime(secondsLeft);
+        }
+
+        /** The part before the first ':', which groups keys together. Empty if there is none. */
+        public String collection() {
+            int colon = key.indexOf(':');
+            return colon > 0 && colon < key.length() - 1 ? key.substring(0, colon) : "";
+        }
+
+        /** The key as shown inside its collection. */
+        public String name() {
+            return collection().isEmpty() ? key : key.substring(collection().length() + 1);
+        }
+    }
 
     record Picture(String type, byte[] bytes) {}
 
@@ -48,15 +71,17 @@ class UserData {
     Item find(String user, String key) {
         String stored = textPrefix(user) + key;
         String value = db.get(stored);
+        String held = value;
         boolean image = value == null;
         if (image) {
             stored = imagePrefix(user) + key;
-            if (!db.exists(stored)) {
+            held = db.get(stored);
+            if (held == null) {
                 return null;
             }
         }
         Duration left = db.timeToLive(stored);
-        return new Item(key, value, left == null ? null : (left.toMillis() + 999) / 1000, image);
+        return new Item(key, value, left == null ? null : (left.toMillis() + 999) / 1000, image, held.length());
     }
 
     /** The user's image under this key, or null. */
@@ -104,7 +129,8 @@ class UserData {
             }
             value = text;
         }
-        if (usedByOthers(user, key) + value.length() > QUOTA) {
+        long others = used(list(user).stream().filter(item -> !item.key().equals(key)).toList());
+        if (others + key.length() + value.length() > QUOTA) {
             throw new IllegalArgumentException("Your storage is full (20 MB). Delete something first.");
         }
 
@@ -130,15 +156,36 @@ class UserData {
         db.delete(imagePrefix(user) + key);
     }
 
-    private long usedByOthers(String user, String key) {
-        long used = 0;
-        for (Item item : list(user)) {
-            if (!item.key().equals(key)) {
-                String value = item.image() ? db.get(imagePrefix(user) + item.key()) : item.value();
-                used += item.key().length() + (value == null ? 0 : value.length());
-            }
+    /** Deletes every key in one of the user's collections and returns how many there were. */
+    synchronized int deleteCollection(String user, String collection) {
+        List<Item> members = list(user).stream()
+                .filter(item -> !collection.isEmpty() && item.collection().equals(collection))
+                .toList();
+        members.forEach(item -> delete(user, item.key()));
+        return members.size();
+    }
+
+    /** What a user's keys count towards the quota. */
+    static long used(List<Item> items) {
+        return items.stream().mapToLong(item -> item.key().length() + item.size()).sum();
+    }
+
+    static String readableSize(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " B";
         }
-        return used + key.length();
+        return bytes < 1024 * 1024 ? bytes / 1024 + " KB"
+                : String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024));
+    }
+
+    static String readableTime(long s) {
+        if (s < 60) {
+            return s + "s";
+        }
+        if (s < 3600) {
+            return s / 60 + "m " + s % 60 + "s";
+        }
+        return s < 86400 ? s / 3600 + "h " + s % 3600 / 60 + "m" : s / 86400 + "d " + s % 86400 / 3600 + "h";
     }
 
     /** The image type, judged by the file's first bytes rather than its name. SVG can run scripts, so no. */
