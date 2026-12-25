@@ -13,7 +13,9 @@ header form, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12
 label { display: grid; gap: 4px; font-weight: 700; }
 label[for] { margin-bottom: -8px; }
 input, textarea { width: 100%; padding: 10px 12px; border: 3px solid #111; border-radius: 0; font: 16px Consolas, monospace; }
-.expiry input { width: 150px; }
+.expiry input { width: 96px; }
+.expiry { gap: 10px; }
+.expiry button { padding-inline: 12px; }
 .expiry button[aria-pressed=true] { background: #ffd23f; transform: translate(4px, 4px); box-shadow: none; }
 input:focus, textarea:focus { background: #fff0a8; outline: none; }
 button, .button { justify-self: start; padding: 8px 18px; border: 3px solid #111; background: #fff; color: #111; box-shadow: 4px 4px 0 #111; font: 700 14px "Segoe UI", system-ui, sans-serif; text-decoration: none; cursor: pointer; }
@@ -21,6 +23,8 @@ button:active, .button:active { transform: translate(4px, 4px); box-shadow: none
 a { color: #111; }
 a:focus-visible, button:focus-visible { outline: 3px dashed #111; outline-offset: 4px; }
 .green { background: #7ce38b; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.button[aria-current=page] { background: #ffd23f; transform: translate(4px, 4px); box-shadow: none; }
 .button.google { justify-self: stretch; text-align: center; background: #7fc8ff; }
 .or { text-align: center; font-weight: 700; }
 .pink { background: #ff7aa2; }
@@ -35,3 +39,16 @@ li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items
 .thumb { display: block; max-width: 160px; max-height: 120px; border: 3px solid #111; }
 .preview { max-width: 100%; max-height: 220px; justify-self: start; border: 3px solid #111; }
 @media (max-width: 500px) { header { grid-template-columns: 1fr; } }
+
+/* The menu and the key list. */
+
+.menu { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 16px; }
+.menu .last { margin-left: auto; }
+.menu .button, .menu button { padding-inline: 12px; }
+
+.search { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; }
+select { padding: 9px 8px; border: 3px solid #111; border-radius: 0; background: #fff; font: 700 14px "Segoe UI", system-ui, sans-serif; }
+select:focus-visible { outline: 3px dashed #111; outline-offset: 4px; }
+.badge { display: inline-block; margin-left: 6px; padding: 0 6px; border: 2px solid #111; background: #7fc8ff; font-weight: 700; }
+
+@media (max-width: 500px) { .search { grid-template-columns: minmax(0, 1fr); } }

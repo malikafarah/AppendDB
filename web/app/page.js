@@ -34,7 +34,7 @@ const FEATURES = [
 ];
 
 const WAYS = [
-  ["Web app", "Register or sign in with Google, then keep your own keys in the browser, with text or images as values. Other accounts cannot see them. Set them to expire after a minute, an hour or a day."],
+  ["Web app", "Register or sign in with Google, then keep your own keys in the browser, with text or images as values, grouped into collections such as shop or school. You can search, filter and sort them. Other accounts cannot see them. Set them to expire after a minute, an hour or a day."],
   ["Desktop window", "Browse and search keys, watch expiry countdowns, and confirm before anything is deleted."],
   ["Console and server", "Type commands directly, or connect up to 16 clients over TCP on the same computer."],
 ];

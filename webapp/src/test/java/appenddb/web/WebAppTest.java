@@ -77,7 +77,7 @@ class WebAppTest {
         save("alice", "secret", "alice-value");
         mvc.perform(get("/").with(user("alice"))).andExpect(content().string(Matchers.containsString("alice-value")));
         mvc.perform(get("/").with(user("bob"))).andExpect(content().string(Matchers.not(Matchers.containsString("alice-value"))));
-        mvc.perform(get("/?edit=secret").with(user("bob")))
+        mvc.perform(get("/new?edit=secret").with(user("bob")))
                 .andExpect(content().string(Matchers.not(Matchers.containsString("alice-value"))));
         mvc.perform(post("/delete").with(user("bob")).with(csrf()).param("key", "secret"));
         assertEquals("alice-value", db.get("data:alice:secret"));
@@ -174,6 +174,56 @@ class WebAppTest {
         }
         assertTrue(db.exists("image:mona:big6"));
         assertFalse(db.exists("image:mona:big8"));
+    }
+
+    @Test
+    void collectionsGroupKeysAndCanBeDeletedWhole() throws Exception {
+        mvc.perform(post("/save").with(user("olga")).with(csrf())
+                .param("collection", "shop").param("key", "city").param("value", "shop-city"));
+        save("olga", "school:city", "school-city");
+        save("olga", "loose", "loose-value");
+        assertEquals("shop-city", db.get("data:olga:shop:city"));
+        mvc.perform(get("/?in=shop").with(user("olga")))
+                .andExpect(content().string(Matchers.containsString("shop-city")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("school-city"))));
+
+        // Someone else deleting a collection of the same name touches nothing of olga's.
+        mvc.perform(post("/delete-collection").with(user("pete")).with(csrf()).param("collection", "shop"));
+        assertTrue(db.exists("data:olga:shop:city"));
+        mvc.perform(post("/delete-collection").with(user("olga")).with(csrf()).param("collection", "shop"));
+        assertFalse(db.exists("data:olga:shop:city"));
+        assertTrue(db.exists("data:olga:school:city"));
+        assertTrue(db.exists("data:olga:loose"));
+    }
+
+    @Test
+    void theDashboardSearchesAndFilters() throws Exception {
+        save("quin", "fruit", "mango-value");
+        mvc.perform(post("/save").with(user("quin")).with(csrf())
+                .param("key", "drink").param("value", "lassi-value").param("seconds", "600"));
+        upload("quin", "picture", PNG);
+        mvc.perform(get("/?q=MANGO").with(user("quin")))
+                .andExpect(content().string(Matchers.containsString("mango-value")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("lassi-value"))));
+        mvc.perform(get("/?type=expiring").with(user("quin")))
+                .andExpect(content().string(Matchers.containsString("lassi-value")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("mango-value"))));
+        mvc.perform(get("/?type=image&sort=largest").with(user("quin")))
+                .andExpect(content().string(Matchers.containsString("/image?key=picture")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("mango-value"))));
+    }
+
+    @Test
+    void theListAndTheFormAreSeparatePages() throws Exception {
+        save("rosa", "note", "rosa-value");
+        mvc.perform(get("/").with(user("rosa")))
+                .andExpect(content().string(Matchers.containsString("rosa-value")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("name=\"seconds\""))));
+        mvc.perform(get("/new").with(user("rosa")))
+                .andExpect(content().string(Matchers.containsString("name=\"seconds\"")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("rosa-value"))));
+        mvc.perform(get("/new?edit=note").with(user("rosa")))
+                .andExpect(content().string(Matchers.containsString("rosa-value")));
     }
 
     @Test
