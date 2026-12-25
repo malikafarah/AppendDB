@@ -101,7 +101,7 @@ AppendDB supports these commands.
 | `SET key value [EX seconds]` | Stores a value or replaces an existing value, optionally expiring | `OK` |
 | `GET key` | Retrieves a value | Value or `(not found)` |
 | `EXISTS key` | Checks whether a key is present | `true` or `false` |
-| `KEYS` | Lists all keys on one line | the keys, or `(empty)` |
+| `KEYS` | Lists all keys on one line, sorted | the keys, or `(empty)` |
 | `DEL key` | Deletes a key | `OK` or `(not found)` |
 | `COMPACT` | Removes unnecessary old records | `OK (freed N bytes)` |
 | `EXIT` | Exits the console or disconnects the client | `Bye.` |
