@@ -55,6 +55,13 @@ const QUESTIONS = [
   ["Can I open it to the internet?", "Not the TCP server: it has no password and accepts local connections only. Put the web app behind HTTPS."],
 ];
 
+const STUDENT = [
+  ["dbms:notes", "One place per subject", "Group keys into collections and open only the one you need"],
+  ["project:repo", "Copy in one click", "Keep the repo, the lab link or your roll number ready to paste"],
+  ["timetable", "Images too", "Save a screenshot up to 2 MB beside your notes"],
+  ["meet:today", "Links that expire", "Give it a lifetime and it removes itself"],
+];
+
 const COMMANDS = [
   ["SET key value [EX seconds]", "Stores or replaces a value, optionally expiring", "OK"],
   ["GET key", "Looks up a key", "the value, or (not found)"],
@@ -86,22 +93,36 @@ export default function Home() {
 
       <main>
         <div className="hero" id="top">
-          <h1>AppendDB keeps every change and overwrites nothing</h1>
-          <p>A small key-value database written in Java. Save a value in the browser, on your desktop or from a terminal.</p>
-          <div className="actions">
-            <a className="button" href={APP}>Open the web app</a>
-            <a className="button outlined" href={REPOSITORY}>View the code</a>
+          <div className="pitch">
+            <h1>Your notes, links and dates, one key away</h1>
+            <p>Save something under a short name and find it again in a second. A small key-value database, written in Java.</p>
+            <div className="actions">
+              <a className="button" href={APP}>Start saving</a>
+              <a className="button outlined" href={REPOSITORY}>View the code</a>
+            </div>
+            <small>Free to use. Java 21, checksummed and synced writes</small>
           </div>
-          <small>Free to use</small>
-          <ul className="chips">
-            <li>Java 21</li><li>CRC32 checksums</li><li>Synced writes</li><li>Automatic compaction</li>
-          </ul>
+          <Demo />
         </div>
 
-        <section id="how" className="sage push">
+        <section>
+          <div className="wrap split">
+            <h2>Built for a busy semester</h2>
+            <ul className="uses">
+              {STUDENT.map(([key, title, text]) => (
+                <li key={key}>
+                  <code>{key}</code>
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section id="how">
           <div className="wrap">
-          <h2>See the log at work</h2>
-          <Demo />
+          <h2>Nothing gets overwritten</h2>
           <ol className="steps">
             {CHAPTERS.map(([title, text]) => (
               <li key={title}>
@@ -113,22 +134,28 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="sand bubbles">
+        <section>
           <div className="wrap">
           <h2>Use it your way</h2>
-          <div className="cards">
+          <div className="ways">
             {WAYS.map(([title, name, text, lines]) => (
-              <article className="card" key={name}>
-                <h3>{name}</h3>
-                <p>{text}</p>
-                <pre aria-label={`Example, ${title.toLowerCase()}`}>{lines.join("\n")}</pre>
+              <article className="way" key={name}>
+                <div>
+                  <h3>{name}</h3>
+                  <p>{text}</p>
+                </div>
+                <pre aria-label={`Example, ${title.toLowerCase()}`}>
+                  {lines.map((line) => (
+                    <span className={line.startsWith(">") ? "cmd" : "out"} key={line}>{line}</span>
+                  ))}
+                </pre>
               </article>
             ))}
           </div>
           </div>
         </section>
 
-        <section className="sea slant">
+        <section>
           <div className="wrap">
           <h2>Every byte accounted for</h2>
           <figure className="dump">
@@ -152,12 +179,12 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="mist waves">
+        <section>
           <div className="wrap">
           <h2>What keeps your data safe</h2>
-          <dl className="cards">
+          <dl className="facts">
             {FEATURES.map(([title, text]) => (
-              <div className="card filled" key={title}>
+              <div key={title}>
                 <dt>{title}</dt>
                 <dd>{text}</dd>
               </div>
@@ -175,7 +202,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="commands" className="clay expand">
+        <section id="commands">
           <div className="wrap">
           <h2>Commands</h2>
           <div className="scroll">
@@ -201,7 +228,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="questions" className="moss fade">
+        <section id="questions">
           <div className="wrap">
           <h2>Questions</h2>
           <div className="questions">
