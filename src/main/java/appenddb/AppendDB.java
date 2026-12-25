@@ -103,6 +103,16 @@ public class AppendDB implements Closeable {
         }
     }
 
+    public boolean exists(String key){
+        Objects.requireNonNull(key, "key must not be null");
+        lock.readLock().lock();
+        try {
+            return index.containsKey(key);
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
     public boolean delete(String key){
         Objects.requireNonNull(key, "key must not be null");
         // One lock for check and write, or two threads could both report deleting the same key.

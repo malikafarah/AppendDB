@@ -22,7 +22,7 @@ public class Main {
 
     /** Reads one command per line until EXIT or end of input. Never throws on bad input. */
     static void run(BufferedReader in, PrintStream out, AppendDB db) throws IOException {
-        out.println("AppendDB ready. Commands: SET key value | GET key | DEL key | COMPACT | EXIT");
+        out.println("AppendDB ready. Commands: SET key value | GET key | EXISTS key | DEL key | COMPACT | EXIT");
         String line;
         while (true) {
             out.print("> ");

@@ -94,12 +94,13 @@ ncat localhost 7070
 
 ## 4. Available Commands
 
-AppendDB supports five commands.
+AppendDB supports these commands.
 
 | Command | Description | Response |
 |---|---|---|
 | `SET key value` | Stores a value or replaces an existing value | `OK` |
 | `GET key` | Retrieves a value | Value or `(not found)` |
+| `EXISTS key` | Checks whether a key is present | `true` or `false` |
 | `DEL key` | Deletes a key | `OK` or `(not found)` |
 | `COMPACT` | Removes unnecessary old records | `OK (freed N bytes)` |
 | `EXIT` | Exits the console or disconnects the client | `Bye.` |
