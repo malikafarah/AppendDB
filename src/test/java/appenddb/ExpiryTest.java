@@ -63,6 +63,32 @@ public class ExpiryTest {
     }
 
     @Test
+    void replacingAValueKeepsTheExpiry() throws IOException {
+        try (AppendDB db = open()) {
+            db.set("temp", "old", MINUTE);
+            clock.advance(Duration.ofSeconds(20));
+            assertTrue(db.replaceValue("temp", "new"));
+            assertEquals(Duration.ofSeconds(40), db.timeToLive("temp"));
+        }
+        try (AppendDB db = open()) {
+            assertEquals("new", db.get("temp"));
+            assertEquals(Duration.ofSeconds(40), db.timeToLive("temp"));
+        }
+    }
+
+    @Test
+    void replacingAMissingOrExpiredKeyStoresNothing() throws IOException {
+        try (AppendDB db = open()) {
+            db.set("temp", "v", MINUTE);
+            clock.advance(MINUTE);
+            assertFalse(db.replaceValue("temp", "new"));
+            assertFalse(db.replaceValue("absent", "new"));
+            assertNull(db.get("temp"));
+            assertNull(db.timeToLive("temp"));
+        }
+    }
+
+    @Test
     void anExpiredKeyIsMissingEverywhere() throws IOException {
         try (AppendDB db = open()) {
             db.set("temp", "v", MINUTE);

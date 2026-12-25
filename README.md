@@ -49,7 +49,7 @@ java -cp target/classes appenddb.Server 8080 mydata.log
 java -cp target/classes appenddb.Gui
 ```
 
-A window for browsing, searching, saving, deleting and compacting. You can pass a log file as an argument. Saving with the expiry box blank removes any expiry the key had.
+A window for browsing, searching, saving, deleting and compacting. Shortcuts: Enter or Ctrl+S saves, Ctrl+N starts a new key, Ctrl+F searches, and Delete removes the selected key after asking. You can pass a log file as an argument. Selecting a key shows the seconds it has left. Saving keeps that expiry unless you change the box; clear it to make the key permanent.
 
 ### Default settings
 
