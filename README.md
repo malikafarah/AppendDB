@@ -107,6 +107,35 @@ npm run dev
 
 Then open `http://localhost:3000`. It links to the web app at `http://localhost:8080`; set `NEXT_PUBLIC_APP_URL` when building to point somewhere else, and `appenddb.landing-url` in the web app for the link back.
 
+### Put the web app online
+
+These steps have not been tried on a real deployment yet.
+
+1. Build a runnable file: in `webapp`, run `./mvnw package`.
+2. Start it on the computer that will host it, with a data file in a folder of its own:
+
+```bash
+java -jar target/webapp-1.0-SNAPSHOT.jar --appenddb.data-file=/path/to/web.log --server.servlet.session.cookie.secure=true
+```
+
+3. Keep it listening on this computer only, and put HTTPS in front of it, for example with a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) pointing your domain at `http://localhost:8080`.
+4. For Google sign-in, add `https://your-domain/login/oauth2/code/google` to the OAuth client. `secrets.properties` is read from the folder you start the app in.
+5. The landing page is static: build `web` with `NEXT_PUBLIC_APP_URL` set to your app's address and publish `web/out`. Pass `--appenddb.landing-url` to the app for the link back.
+
+Anyone who can reach the site can register, so read [Sign-in limits](#sign-in-limits) first. The TCP server has no password; keep it off the internet.
+
+### Back up
+
+The log file holds everything, including accounts, so copying it is a backup. Keep the copies private. For example, to store one in a private [Cloudflare R2](https://developers.cloudflare.com/r2/) bucket:
+
+```bash
+npm install -g wrangler
+wrangler login
+wrangler r2 object put your-bucket/web-2026-12-26.log --file /path/to/web.log --remote
+```
+
+To restore, stop the app, put the copy where the data file was, and start it again. R2 is only for copies: the app needs its live log on a local disk.
+
 ### Default settings
 
 | Setting | Default |
