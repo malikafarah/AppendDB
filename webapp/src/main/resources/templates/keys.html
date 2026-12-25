@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My keys - AppendDB</title>
+  <link rel="stylesheet" th:href="@{/style.css}">
+</head>
+<body>
+<main>
+  <header class="card yellow">
+    <h1>AppendDB</h1>
+    <form th:action="@{/logout}" method="post">
+      <span th:text="'Signed in as ' + ${user}"></span>
+      <a th:href="${landingUrl}">About</a>
+      <button>Log out</button>
+    </form>
+  </header>
+
+  <p class="note good" th:if="${message}" th:text="${message}"></p>
+  <p class="note bad" th:if="${error}" th:text="${error}"></p>
+
+  <form class="card" th:action="@{/save}" method="post">
+    <h2 th:text="${editing == null} ? 'New key' : 'Edit key'">New key</h2>
+    <label>Key (no spaces) <input name="key" th:value="${editing?.key}" required maxlength="200" pattern="\S+"></label>
+    <label>Value <textarea name="value" rows="4" maxlength="10000" th:text="${editing?.value}"></textarea></label>
+    <label for="seconds">Expires in (seconds)</label>
+    <div class="row expiry">
+      <input id="seconds" name="seconds" type="number" min="1" max="315360000">
+      <button type="button" data-seconds="">Never</button>
+      <button type="button" data-seconds="60">1 min</button>
+      <button type="button" data-seconds="3600">1 hour</button>
+      <button type="button" data-seconds="86400">1 day</button>
+    </div>
+    <input type="hidden" name="removeExpiry" value="false">
+    <small id="hint" aria-live="polite"
+      th:data-left="${editing?.secondsLeft}"
+      th:text="${editing?.secondsLeft != null} ? 'Keeps the current expiry, ' + ${editing?.secondsLeft} + ' seconds left' : 'Never expires'">Never expires</small>
+    <div class="row">
+      <button class="green">Save</button>
+      <a th:if="${editing != null}" th:href="@{/}">Cancel</a>
+    </div>
+  </form>
+
+  <section class="card lilac">
+    <h2 th:text="'My keys (' + ${items.size()} + ')'">My keys</h2>
+    <p class="note" th:if="${items.isEmpty()}">No keys yet. Add your first one above.</p>
+    <ul>
+      <li th:each="item : ${items}">
+        <div class="text">
+          <strong th:text="${item.key}"></strong>
+          <span class="value" th:text="${item.value}"></span>
+          <small th:if="${item.secondsLeft != null}" th:text="'Expires in ' + ${item.secondsLeft} + ' seconds'"></small>
+        </div>
+        <div class="row">
+          <a class="button blue" th:href="@{/(edit=${item.key})}">Edit</a>
+          <form th:action="@{/delete}" method="post" onsubmit="return confirm('Delete this key? This cannot be undone.')">
+            <input type="hidden" name="key" th:value="${item.key}">
+            <button class="pink">Delete</button>
+          </form>
+        </div>
+      </li>
+    </ul>
+  </section>
+</main>
+<script th:src="@{/expiry.js}"></script>
+</body>
+</html>

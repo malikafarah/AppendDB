@@ -1,0 +1,35 @@
+/* Neobrutalism, matching the desktop GUI: flat colour, black outlines, hard shadows. */
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff4e0; color: #111; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
+main.narrow { max-width: 420px; }
+h1, h2, p { margin: 0; }
+h2 { font-size: 20px; }
+.card { display: grid; gap: 12px; margin: 0; padding: 20px; background: #fff; border: 3px solid #111; box-shadow: 6px 6px 0 #111; min-width: 0; }
+.yellow { background: #ffd23f; }
+.lilac { background: #c9b6ff; }
+header { grid-template-columns: 1fr auto; align-items: center; }
+header form, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+label { display: grid; gap: 4px; font-weight: 700; }
+label[for] { margin-bottom: -8px; }
+input, textarea { width: 100%; padding: 10px 12px; border: 3px solid #111; border-radius: 0; font: 16px Consolas, monospace; }
+.expiry input { width: 150px; }
+.expiry button[aria-pressed=true] { background: #ffd23f; transform: translate(4px, 4px); box-shadow: none; }
+input:focus, textarea:focus { background: #fff0a8; outline: none; }
+button, .button { justify-self: start; padding: 8px 18px; border: 3px solid #111; background: #fff; color: #111; box-shadow: 4px 4px 0 #111; font: 700 14px "Segoe UI", system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+button:active, .button:active { transform: translate(4px, 4px); box-shadow: none; }
+a { color: #111; }
+a:focus-visible, button:focus-visible { outline: 3px dashed #111; outline-offset: 4px; }
+.green { background: #7ce38b; }
+.button.google { justify-self: stretch; text-align: center; background: #7fc8ff; }
+.or { text-align: center; font-weight: 700; }
+.pink { background: #ff7aa2; }
+.blue { background: #7fc8ff; }
+.note { padding: 8px 12px; border: 3px solid #111; background: #fff; font-weight: 700; }
+.good { background: #7ce38b; }
+.bad { background: #ff7aa2; }
+ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; background: #fff; border: 3px solid #111; }
+.text { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.value { font-family: Consolas, monospace; white-space: pre-wrap; }
+@media (max-width: 500px) { header { grid-template-columns: 1fr; } }

@@ -1,0 +1,144 @@
+package appenddb.web;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import appenddb.AppendDB;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.hamcrest.Matchers;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+@SpringBootTest(properties = {"GOOGLE_CLIENT_ID=test-id", "GOOGLE_CLIENT_SECRET=test-secret"})
+@AutoConfigureMockMvc
+class WebAppTest {
+    @Autowired MockMvc mvc;
+    @Autowired AppendDB db;
+
+    @DynamicPropertySource
+    static void temporaryDatabase(DynamicPropertyRegistry registry) throws IOException {
+        Path file = Files.createTempDirectory("webapp").resolve("test.log");
+        registry.add("appenddb.data-file", file::toString);
+    }
+
+    private void register(String name, String password) throws Exception {
+        mvc.perform(post("/register").with(csrf()).param("username", name).param("password", password));
+    }
+
+    private void save(String as, String key, String value) throws Exception {
+        mvc.perform(post("/save").with(user(as)).with(csrf()).param("key", key).param("value", value));
+    }
+
+    @Test
+    void pagesNeedALogin() throws Exception {
+        mvc.perform(get("/")).andExpect(status().is3xxRedirection());
+        mvc.perform(post("/save").with(csrf()).param("key", "k").param("value", "v"))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    void registerThenLogIn() throws Exception {
+        register("Carol", "correct-horse");
+        assertNotEquals("correct-horse", db.get("user:carol")); // only a hash is stored
+        mvc.perform(formLogin().user("carol").password("correct-horse")).andExpect(authenticated());
+        mvc.perform(formLogin().user("carol").password("wrong-password")).andExpect(unauthenticated());
+    }
+
+    @Test
+    void aTakenNameKeepsItsPassword() throws Exception {
+        register("dave", "first-password");
+        register("DAVE", "second-password");
+        mvc.perform(formLogin().user("dave").password("first-password")).andExpect(authenticated());
+        mvc.perform(formLogin().user("dave").password("second-password")).andExpect(unauthenticated());
+    }
+
+    @Test
+    void usersSeeAndDeleteOnlyTheirOwnKeys() throws Exception {
+        save("alice", "secret", "alice-value");
+        mvc.perform(get("/").with(user("alice"))).andExpect(content().string(Matchers.containsString("alice-value")));
+        mvc.perform(get("/").with(user("bob"))).andExpect(content().string(Matchers.not(Matchers.containsString("alice-value"))));
+        mvc.perform(get("/?edit=secret").with(user("bob")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("alice-value"))));
+        mvc.perform(post("/delete").with(user("bob")).with(csrf()).param("key", "secret"));
+        assertEquals("alice-value", db.get("data:alice:secret"));
+    }
+
+    @Test
+    void editingKeepsTheExpiry() throws Exception {
+        mvc.perform(post("/save").with(user("erin")).with(csrf())
+                .param("key", "temp").param("value", "one").param("seconds", "600"));
+        save("erin", "temp", "two");
+        assertEquals("two", db.get("data:erin:temp"));
+        assertNotNull(db.timeToLive("data:erin:temp"));
+    }
+
+    @Test
+    void neverRemovesTheExpiry() throws Exception {
+        mvc.perform(post("/save").with(user("gina")).with(csrf())
+                .param("key", "temp").param("value", "one").param("seconds", "600"));
+        mvc.perform(post("/save").with(user("gina")).with(csrf())
+                .param("key", "temp").param("value", "one").param("seconds", "").param("removeExpiry", "true"));
+        assertNull(db.timeToLive("data:gina:temp"));
+    }
+
+    @Test
+    void repeatedWrongPasswordsAreBlocked() throws Exception {
+        register("henry", "right-password");
+        for (int i = 0; i < SecurityConfig.MAX_FAILURES; i++) {
+            mvc.perform(formLogin().user("henry").password("wrong-password")).andExpect(unauthenticated());
+        }
+        mvc.perform(formLogin().user("HENRY").password("right-password"))
+                .andExpect(unauthenticated())
+                .andExpect(redirectedUrl("/login?blocked"));
+    }
+
+    @Test
+    void aGoogleUserGetsSeparateData() throws Exception {
+        save("12345", "city", "password-account-value");
+        var google = oidcLogin().idToken(token -> token.subject("12345").claim("email", "a@example.com"));
+        mvc.perform(post("/save").with(google).with(csrf()).param("key", "city").param("value", "google-value"));
+        assertEquals("google-value", db.get("data:g-12345:city"));
+        assertEquals("password-account-value", db.get("data:12345:city"));
+        mvc.perform(get("/").with(google))
+                .andExpect(content().string(Matchers.containsString("a@example.com")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("password-account-value"))));
+    }
+
+    @Test
+    void theGoogleButtonSendsPeopleToGoogle() throws Exception {
+        mvc.perform(get("/login")).andExpect(content().string(Matchers.containsString("Continue with Google")));
+        mvc.perform(get("/oauth2/authorization/google"))
+                .andExpect(redirectedUrlPattern("https://accounts.google.com/**"));
+    }
+
+    @Test
+    void valuesAreShownAsTextNotHtml() throws Exception {
+        save("frank", "x", "<script>alert(1)</script>");
+        mvc.perform(get("/").with(user("frank")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("<script>alert"))));
+    }
+
+    @Test
+    void aFormWithoutItsTokenIsRefused() throws Exception {
+        mvc.perform(post("/save").with(user("alice")).param("key", "k").param("value", "v"))
+                .andExpect(status().isForbidden());
+    }
+}

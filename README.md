@@ -2,14 +2,22 @@
 
 A small key-value database built using Java. It stores every change in an append-only log file, keeps the current data in a sorted in-memory table (the MemTable), and supports log compaction.
 
-AppendDB can be used through a command-line interface or a TCP server.
+AppendDB can be used through:
+
+- a **web app** with accounts, where each person sees only their own keys
+- a **desktop window** (Java Swing)
+- a **command-line console**
+- a **TCP server**
+
+There is also a landing page in `web/` that introduces the project and links to the web app.
 
 ---
 
 ## 1. Requirements
 
 - Java 21 or later.
-- Maven (optional, for running tests).
+- Maven (optional, for the database tests). The web app brings its own Maven wrapper.
+- Node.js (only for the landing page).
 
 ## 2. Running AppendDB
 
@@ -40,7 +48,7 @@ java -cp target/classes appenddb.Server
 You can optionally provide a port and log file:
 
 ```bash
-java -cp target/classes appenddb.Server 8080 mydata.log
+java -cp target/classes appenddb.Server 9090 mydata.log
 ```
 
 ### Run the GUI
@@ -49,22 +57,74 @@ java -cp target/classes appenddb.Server 8080 mydata.log
 java -cp target/classes appenddb.Gui
 ```
 
-A window for browsing, searching, saving, deleting and compacting. Shortcuts: Enter or Ctrl+S saves, Ctrl+N starts a new key, Ctrl+F searches, and Delete removes the selected key after asking. You can pass a log file as an argument. Selecting a key shows the seconds it has left. Saving keeps that expiry unless you change the box; clear it to make the key permanent.
+A window for browsing, searching, saving, deleting and compacting, with one-click expiry times (1 minute, 1 hour, 1 day) and live countdowns. Shortcuts: Enter or Ctrl+S saves, Ctrl+N starts a new key, Ctrl+F searches, and Delete removes the selected key after asking. You can pass a log file as an argument. Selecting a key shows the seconds it has left. Saving keeps that expiry unless you change the box; clear it to make the key permanent.
+
+### Run the web app
+
+A browser version with accounts: each person registers with a username and password (or uses Google), then adds, edits and deletes their own keys. Expiry can be set with one click: Never, 1 min, 1 hour or 1 day. Editing a key keeps its expiry unless you change it.
+
+```bash
+cd webapp
+./mvnw spring-boot:run
+```
+
+Then open `http://localhost:8080`. In PowerShell use `.\mvnw spring-boot:run`. Data and password hashes are stored in `webapp/web.log`, separate from `appenddb.log`. The app accepts connections from this computer only; add HTTPS before changing that.
+
+#### Sign in with Google
+
+1. In [Google Cloud Console](https://console.cloud.google.com), create an OAuth client of type **Web application**.
+2. Add the authorised redirect URI `http://localhost:8080/login/oauth2/code/google`, and the same path on your own domain if you deploy it.
+3. Create `webapp/secrets.properties` (git ignores it):
+
+```
+GOOGLE_CLIENT_ID=your-client-id
+GOOGLE_CLIENT_SECRET=your-client-secret
+```
+
+Restart the web app and the Google button appears. A Google account and a password account are separate, each with its own data.
+
+#### Sign-in limits
+
+- Passwords need at least 8 characters and are stored only as hashes.
+- Five wrong passwords for one username from one address block further tries for 15 minutes.
+- One address can create 10 accounts per 15 minutes.
+
+There is no password reset or account deletion yet, and no limit on how much one user stores. Values are not encrypted, so whoever runs the server can read them.
+
+### Run the landing page
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Then open `http://localhost:3000`. It links to the web app at `http://localhost:8080`; set `NEXT_PUBLIC_APP_URL` when building to point somewhere else, and `appenddb.landing-url` in the web app for the link back.
 
 ### Default settings
 
 | Setting | Default |
 |---|---|
 | Log file | `appenddb.log` |
-| Server port | `7070` |
+| TCP server port | `7070` |
+| Web app port | `8080` |
+| Web app data | `webapp/web.log` |
+| Landing page port | `3000` |
 | Java version | 21 or later |
 
 ### Run tests
 
-If Maven is installed:
+Database tests, if Maven is installed:
 
 ```bash
 mvn test
+```
+
+Web app tests:
+
+```bash
+cd webapp
+./mvnw test
 ```
 
 Only one program can use a log file at a time. While it is open, AppendDB holds a lock on `<log-file>.lock`, and a second console, server or GUI reports that the log is already in use. The empty lock file stays behind after closing; leave it there.
@@ -752,4 +812,4 @@ When the database starts, it reads the log, validates records, checks checksums,
 
 Compaction removes outdated records by writing the latest active data into a temporary file and atomically replacing the original log.
 
-Finally, AppendDB uses Read-Write Locks to support safe access from multiple threads and provides both a console interface and a TCP server for interacting with the database.
+Finally, AppendDB uses Read-Write Locks to support safe access from multiple threads and can be used from a web app with accounts, a desktop window, a console or a TCP server.

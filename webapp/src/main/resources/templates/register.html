@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create an account - AppendDB</title>
+  <link rel="stylesheet" th:href="@{/style.css}">
+</head>
+<body>
+<main class="narrow">
+  <h1 class="card yellow">AppendDB</h1>
+  <form class="card" th:action="@{/register}" method="post">
+    <h2>Create an account</h2>
+    <p class="note bad" th:if="${error}" th:text="${error}"></p>
+    <label>Username <input name="username" th:value="${username}" autocomplete="username" required autofocus
+      minlength="3" maxlength="32" pattern="[A-Za-z0-9_]+"></label>
+    <label>Password (at least 8 characters) <input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+    <button class="green">Create account</button>
+    <p>Already have one? <a th:href="@{/login}">Log in</a></p>
+  </form>
+  <p><a th:href="${landingUrl}">About AppendDB</a></p>
+</main>
+</body>
+</html>
