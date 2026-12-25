@@ -7,11 +7,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
@@ -24,7 +24,7 @@ public class AppendDB implements Closeable {
     /** Below this many records, rewriting the log is not worth it. */
     private static final int MIN_RECORDS_TO_COMPACT = 1000;
 
-    private final Map<String, RecordPositions> index = new HashMap<>();
+    private final Map<String, RecordPositions> index = new TreeMap<>(); // keeps keys sorted
     private final Path path;
     private final Clock clock;
     private LogFile log; // replaced by compact()
@@ -150,12 +150,12 @@ public class AppendDB implements Closeable {
         }
     }
 
-    /** A snapshot of the keys. It is a copy, so changing it does not change the database. */
+    /** A snapshot of the keys, in sorted order. It is a copy, so changing it does not change the database. */
     public Set<String> keys(){
         lock.readLock().lock();
         try {
             long now = clock.millis();
-            Set<String> keys = new HashSet<>();
+            Set<String> keys = new LinkedHashSet<>(); // keeps the order they are added in
             index.forEach((key, where) -> {
                 if (!where.expiredAt(now)) {
                     keys.add(key);
