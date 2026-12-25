@@ -89,9 +89,29 @@ li:nth-child(4n) { border-left-color: var(--lavender); }
 
 .menu .button.green[aria-current=page] { box-shadow: none; }
 
-/* Phones: the menu is an even four-column grid, so nothing wraps unevenly or sits off screen. */
+/* Phones: every group of controls lines up in even columns, so nothing wraps raggedly. */
 @media (max-width: 600px) {
-  .menu { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  main { gap: 16px; padding: 12px 12px 48px; }
+  main.narrow { padding-top: 32px; }
+  header { gap: 0; padding: 14px 16px; overflow-wrap: anywhere; }
+  .menu { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 4px; padding-bottom: 12px; }
   .menu .button, .menu button { justify-self: stretch; width: 100%; height: 40px; padding: 0 4px; }
+  .menu .button.green { grid-column: span 2; }
   .menu .last { margin-left: 0; }
+  input, select { height: 44px; font-size: 16px; } /* under 16px, iPhones zoom in on focus */
+  textarea { font-size: 16px; }
+  button, .button { height: 40px; }
+  form.card:not(.quick) { padding: 16px; }
+  .quick button, main.narrow button { justify-self: stretch; }
+  .search { grid-template-columns: minmax(0, 1fr) auto; }
+  .search input[type=search] { grid-column: 1 / -1; }
+  .search button { height: 44px; }
+  .row[aria-label=Collections] { flex-wrap: nowrap; overflow-x: auto; padding-block: 4px; }
+  .row[aria-label=Collections] > * { flex: none; }
+  li > .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
+  li > .row button, li > .row .button { justify-self: stretch; width: 100%; }
+  li > .row .pink { border-color: var(--line); }
+  .expiry { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .expiry input { grid-column: 1 / -1; width: 100%; }
+  .expiry button { justify-self: stretch; padding: 0 4px; }
 }
