@@ -43,6 +43,14 @@ You can optionally provide a port and log file:
 java -cp target/classes appenddb.Server 8080 mydata.log
 ```
 
+### Run the GUI
+
+```bash
+java -cp target/classes appenddb.Gui
+```
+
+A window for browsing, searching, saving, deleting and compacting. You can pass a log file as an argument. Saving with the expiry box blank removes any expiry the key had.
+
 ### Default settings
 
 | Setting | Default |
