@@ -98,7 +98,7 @@ AppendDB supports these commands.
 
 | Command | Description | Response |
 |---|---|---|
-| `SET key value` | Stores a value or replaces an existing value | `OK` |
+| `SET key value [EX seconds]` | Stores a value or replaces an existing value, optionally expiring | `OK` |
 | `GET key` | Retrieves a value | Value or `(not found)` |
 | `EXISTS key` | Checks whether a key is present | `true` or `false` |
 | `KEYS` | Lists all keys on one line | the keys, or `(empty)` |
@@ -121,6 +121,17 @@ OK
 ```
 
 If the key already exists, the new value replaces the old value logically. A new record is appended to the log; the old record is not modified.
+
+To make a key expire, add `EX` and a number of seconds:
+
+```text
+SET session abc123 EX 60
+```
+
+After 60 seconds, `GET`, `EXISTS`, `KEYS` and `DEL` treat the key as missing, and compaction removes it.
+The log stores the moment of expiry, so restarting does not restart the countdown. A later `SET`
+without `EX` removes the expiry. Because a final `EX <number>` is read as an option, a value ending
+that way cannot be stored by command.
 
 ### 4.2 GET
 
@@ -301,6 +312,7 @@ Every record contains two sections:
 | Body | Operation | 1 byte | `1` for SET, `2` for DELETE |
 | Body | Key length | 4 bytes | Number of bytes in the key |
 | Body | Key | Variable | UTF-8 encoded key |
+| Body | Expiry time | 8 bytes | Milliseconds since 1970 (UTC), `0` for no expiry |
 | Body | Value length | 4 bytes | Number of bytes in the value |
 | Body | Value | Variable | UTF-8 encoded value |
 
@@ -394,14 +406,15 @@ The command:
 SET a 1
 ```
 
-Is stored as 19 bytes:
+Is stored as a 27-byte record:
 
 ```text
-00 00 00 0b   Body length = 11 bytes
-87 13 88 1c   CRC32 checksum
+00 00 00 13   Body length = 19 bytes
+ed 06 cd fb   CRC32 checksum
 01            Operation = SET
 00 00 00 01   Key length = 1
 61            Key = "a"
+00 00 00 00 00 00 00 00   Expiry = none
 00 00 00 01   Value length = 1
 31            Value = "1"
 ```
@@ -409,16 +422,14 @@ Is stored as 19 bytes:
 The record has:
 
 - 8 bytes of header.
-- 11 bytes of body.
-- 19 bytes in total.
+- 19 bytes of body.
+- 27 bytes in total.
 
-### 6.8 Compatibility note
+### 6.8 File header and version
 
-The record format does not contain a version number.
-
-Older log files created before checksums were introduced do not match the current format.
-
-Such files are treated as damaged and are emptied when opened by this version.
+Every log starts with 4 bytes: the letters `ADB` and the format version, currently `2`. Records follow
+it. A file with any other start is refused and left unchanged, so logs from earlier versions of
+AppendDB cannot be opened. There is no converter.
 
 ---
 

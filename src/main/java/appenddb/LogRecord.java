@@ -1,7 +1,13 @@
 package appenddb;
 
-/** One change to the database, as stored in the log. A DELETE has an empty value. */
-record LogRecord(Op op, String key, String value) {
+/**
+ * One change to the database, as stored in the log. A DELETE has an empty value.
+ *
+ * @param expiresAt when the value stops existing, in milliseconds since 1970, or NEVER
+ */
+record LogRecord(Op op, String key, String value, long expiresAt) {
+    static final long NEVER = 0;
+
 
     enum Op {
         SET(1), DELETE(2);
@@ -14,11 +20,11 @@ record LogRecord(Op op, String key, String value) {
         }
     }
 
-    static LogRecord set(String key, String value) {
-        return new LogRecord(Op.SET, key, value);
+    static LogRecord set(String key, String value, long expiresAt) {
+        return new LogRecord(Op.SET, key, value, expiresAt);
     }
 
     static LogRecord delete(String key) {
-        return new LogRecord(Op.DELETE, key, "");
+        return new LogRecord(Op.DELETE, key, "", NEVER);
     }
 }

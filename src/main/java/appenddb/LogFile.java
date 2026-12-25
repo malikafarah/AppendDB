@@ -9,27 +9,54 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.function.BiConsumer;
 import java.util.zip.CRC32;
 
 /**
- * Append-only file of records. Each record is a header followed by a body:
+ * Append-only file of records. The file starts with 4 bytes, "ADB" and a format version, and each
+ * record after that is a header followed by a body:
  *
  * <pre>
  * header: body length (4 bytes) | CRC32 of the body (4 bytes)
- * body:   op (1 byte) | key length (4 bytes) | key | value length (4 bytes) | value
+ * body:   op (1 byte) | key length (4 bytes) | key | expiry (8 bytes) | value length (4 bytes) | value
  * </pre>
  *
  * Lengths count UTF-8 bytes, not characters.
  */
 class LogFile implements Closeable {
+    private static final byte[] FILE_HEADER = {'A', 'D', 'B', 2}; // 2 added the expiry time
     private static final int HEADER_BYTES = 2 * Integer.BYTES;
-    private static final int MIN_BODY_BYTES = 1 + 2 * Integer.BYTES; // empty key and value
+    private static final int MIN_BODY_BYTES = 1 + 2 * Integer.BYTES + Long.BYTES; // empty key and value
 
     private final RandomAccessFile file;
 
     LogFile(Path path) throws IOException {
         file = new RandomAccessFile(path.toFile(), "rw");
+        try {
+            checkFileHeader(path);
+        } catch (IOException e) {
+            file.close();
+            throw e;
+        }
+    }
+
+    /**
+     * Writes the header into a new file, and refuses a file that has a different one. Without this,
+     * a log in another format would look damaged and be cut to nothing.
+     */
+    private void checkFileHeader(Path path) throws IOException {
+        byte[] found = new byte[(int) Math.min(file.length(), FILE_HEADER.length)];
+        file.readFully(found);
+        if (!Arrays.equals(found, 0, found.length, FILE_HEADER, 0, found.length)) {
+            throw new IOException(path + " is not a version " + FILE_HEADER[3]
+                    + " AppendDB log; it has been left unchanged");
+        }
+        if (found.length < FILE_HEADER.length) { // new, or the program stopped while creating it
+            file.seek(0);
+            file.write(FILE_HEADER);
+            sync();
+        }
     }
 
     /**
@@ -64,6 +91,7 @@ class LogFile implements Closeable {
         buffer.position(HEADER_BYTES);
         buffer.put((byte) record.op().code);
         buffer.putInt(key.length).put(key);
+        buffer.putLong(record.expiresAt());
         buffer.putInt(value.length).put(value);
         buffer.putInt(0, bodyLength);
         buffer.putInt(Integer.BYTES, checksum(buffer.array(), HEADER_BYTES, bodyLength));
@@ -81,7 +109,7 @@ class LogFile implements Closeable {
             throw e;
         }
         // The value is the last thing in the record.
-        return new RecordPositions(end + buffer.capacity() - value.length, value.length);
+        return new RecordPositions(end + buffer.capacity() - value.length, value.length, record.expiresAt());
     }
 
     /**
@@ -109,8 +137,8 @@ class LogFile implements Closeable {
      */
     long replay(BiConsumer<LogRecord, RecordPositions> consumer) throws IOException {
         long length = file.length();
-        long good = 0;
-        file.seek(0);
+        long good = FILE_HEADER.length;
+        file.seek(good);
         while (length - good >= HEADER_BYTES) {
             int bodyLength = file.readInt();
             int expected = file.readInt();
@@ -127,7 +155,7 @@ class LogFile implements Closeable {
             good += HEADER_BYTES + bodyLength;
             int keyLength = ByteBuffer.wrap(body).getInt(1); // 1 skips the op byte
             int valueLength = bodyLength - MIN_BODY_BYTES - keyLength;
-            consumer.accept(record, new RecordPositions(good - valueLength, valueLength));
+            consumer.accept(record, new RecordPositions(good - valueLength, valueLength, record.expiresAt()));
         }
         if (good < length) {
             file.setLength(good);
@@ -150,11 +178,12 @@ class LogFile implements Closeable {
                 default -> throw unreadable(offset);
             };
             String key = readString(buffer);
+            long expiresAt = buffer.getLong();
             String value = readString(buffer);
             if (buffer.hasRemaining()) {
                 throw unreadable(offset);
             }
-            return new LogRecord(op, key, value);
+            return new LogRecord(op, key, value, expiresAt);
         } catch (BufferUnderflowException | IndexOutOfBoundsException e) {
             throw unreadable(offset);
         }
