@@ -17,6 +17,9 @@ public class Main {
                 System.err.println("WARNING: removed " + db.discardedBytes() + " damaged bytes from the end of " + path);
             }
             run(in, System.out, db);
+        } catch (IOException e) {
+            System.err.println("ERROR: " + e.getMessage());
+            System.exit(1);
         }
     }
 

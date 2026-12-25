@@ -1,2 +1,3 @@
 appenddb.log
 appenddb.log.compact
+appenddb.log.lock
