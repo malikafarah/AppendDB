@@ -67,7 +67,7 @@ If Maven is installed:
 mvn test
 ```
 
-**Important:** Only one program should use a particular log file at a time. AppendDB does not prevent multiple programs from opening the same file, which could damage the log.
+Only one program can use a log file at a time. While it is open, AppendDB holds a lock on `<log-file>.lock`, and a second console, server or GUI reports that the log is already in use. The empty lock file stays behind after closing; leave it there.
 
 ---
 

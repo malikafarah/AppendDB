@@ -142,7 +142,7 @@ export default function Home() {
           <h2>Limits</h2>
           <ul>
             <li>It is a learning-sized project with no passwords, so the server accepts local connections only.</li>
-            <li>Only one program should use a log file at a time.</li>
+            <li>Only one program can use a log file at a time.</li>
             <li>Damage in the middle of the log removes every record after it.</li>
             <li>All data must fit in memory.</li>
           </ul>

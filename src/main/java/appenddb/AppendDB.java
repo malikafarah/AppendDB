@@ -29,6 +29,7 @@ public class AppendDB implements Closeable {
     private final Path path;
     private final Clock clock;
     private LogFile log; // replaced by compact()
+    private final LogLock fileLock; // held from opening until close()
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final long discardedBytes;
     private final int minRecordsToCompact;
@@ -50,9 +51,19 @@ public class AppendDB implements Closeable {
         this.minRecordsToCompact = minRecordsToCompact;
         this.path = path;
         this.clock = clock;
-        // Left by an interrupted compaction. The swap never happened, so the log is still complete.
-        Files.deleteIfExists(Compactor.temporaryFor(path));
-        discardedBytes = open();
+        // Locked before anything is touched: the files below may belong to a running program.
+        fileLock = new LogLock(path);
+        boolean opened = false;
+        try {
+            // Left by an interrupted compaction. The swap never happened, so the log is still complete.
+            Files.deleteIfExists(Compactor.temporaryFor(path));
+            discardedBytes = open();
+            opened = true;
+        } finally {
+            if (!opened) {
+                fileLock.close();
+            }
+        }
     }
 
     /** Opens the log and rebuilds the MemTable. Returns the number of damaged bytes cut off. */
@@ -236,7 +247,7 @@ public class AppendDB implements Closeable {
     @Override
     public void close() throws IOException {
         lock.writeLock().lock();
-        try {
+        try (fileLock) { // released after the log is closed
             log.close();
         } finally {
             lock.writeLock().unlock();
