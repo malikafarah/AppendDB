@@ -22,3 +22,11 @@ box.addEventListener("input", () => {
   remove.value = "false";
   show(null);
 });
+
+// Say so before uploading a file the server would refuse.
+const picker = document.getElementById("image");
+picker.addEventListener("change", () => {
+  const tooBig = picker.files[0] && picker.files[0].size > 2 * 1024 * 1024;
+  picker.setCustomValidity(tooBig ? "Images can be at most 2 MB" : "");
+  picker.reportValidity();
+});
