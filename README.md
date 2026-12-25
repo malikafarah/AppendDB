@@ -1,15 +1,23 @@
 # AppendDB
 
-A small key-value database built using Java. It stores every change in an append-only log file, keeps only the position and length of each value in memory, and supports log compaction.
+A small key-value database built using Java. It stores every change in an append-only log file, keeps the current data in a sorted in-memory table (the MemTable), and supports log compaction.
 
-AppendDB can be used through a command-line interface or a TCP server.
+AppendDB can be used through:
+
+- a **web app** with accounts, where each person sees only their own keys
+- a **desktop window** (Java Swing)
+- a **command-line console**
+- a **TCP server**
+
+There is also a landing page in `web/` that introduces the project and links to the web app.
 
 ---
 
 ## 1. Requirements
 
 - Java 21 or later.
-- Maven (optional, for running tests).
+- Maven (optional, for the database tests). The web app brings its own Maven wrapper.
+- Node.js (only for the landing page).
 
 ## 2. Running AppendDB
 
@@ -40,26 +48,92 @@ java -cp target/classes appenddb.Server
 You can optionally provide a port and log file:
 
 ```bash
-java -cp target/classes appenddb.Server 8080 mydata.log
+java -cp target/classes appenddb.Server 9090 mydata.log
 ```
+
+### Run the GUI
+
+```bash
+java -cp target/classes appenddb.Gui
+```
+
+A window for browsing, searching, saving, deleting and compacting, with one-click expiry times (1 minute, 1 hour, 1 day) and live countdowns. Shortcuts: Enter or Ctrl+S saves, Ctrl+N starts a new key, Ctrl+F searches, and Delete removes the selected key after asking. You can pass a log file as an argument. Selecting a key shows the seconds it has left. Saving keeps that expiry unless you change the box; clear it to make the key permanent.
+
+### Run the web app
+
+A browser version with accounts: each person registers with a username and password (or uses Google), then adds, edits and deletes their own keys. Expiry can be set with one click: Never, 1 min, 1 hour or 1 day. Editing a key keeps its expiry unless you change it.
+
+The **menu** switches between all keys, text, images and expiring keys, and opens the new-key page. The dashboard lists your keys; creating and editing happen on a separate page. You can also search key names and text, and sort by name, time left or size.
+
+**Collections** group related keys. Give a key a collection, such as `shop`, and it is stored as `shop:city`. Open a collection to see only its keys, or delete it as a whole. Any key written as `name:rest` is grouped the same way, so `school:city` and `shop:city` stay separate.
+
+A value can also be an image (PNG, JPEG, GIF or WebP, up to 2 MB). Each user can store 20 MB in total. Images are kept in the same log as Base64 text, which makes them about a third larger and, like all data, holds them in memory. Image uploads are only in the web app.
+
+```bash
+cd webapp
+./mvnw spring-boot:run
+```
+
+Then open `http://localhost:8080`. In PowerShell use `.\mvnw spring-boot:run`. Data and password hashes are stored in `webapp/web.log`, separate from `appenddb.log`. The app accepts connections from this computer only; add HTTPS before changing that.
+
+#### Sign in with Google
+
+1. In [Google Cloud Console](https://console.cloud.google.com), create an OAuth client of type **Web application**.
+2. Add the authorised redirect URI `http://localhost:8080/login/oauth2/code/google`, and the same path on your own domain if you deploy it.
+3. Create `webapp/secrets.properties` (git ignores it):
+
+```
+GOOGLE_CLIENT_ID=your-client-id
+GOOGLE_CLIENT_SECRET=your-client-secret
+```
+
+Restart the web app and the Google button appears. A Google account and a password account are separate, each with its own data.
+
+#### Sign-in limits
+
+- Passwords need at least 8 characters and are stored only as hashes.
+- Five wrong passwords for one username from one address block further tries for 15 minutes.
+- One address can create 10 accounts per 15 minutes.
+
+There is no password reset or account deletion yet, and no overall limit across all users. Values are not encrypted, so whoever runs the server can read them.
+
+### Run the landing page
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Then open `http://localhost:3000`. It links to the web app at `http://localhost:8080`; set `NEXT_PUBLIC_APP_URL` when building to point somewhere else, and `appenddb.landing-url` in the web app for the link back.
 
 ### Default settings
 
 | Setting | Default |
 |---|---|
 | Log file | `appenddb.log` |
-| Server port | `7070` |
+| TCP server port | `7070` |
+| Web app port | `8080` |
+| Web app data | `webapp/web.log` |
+| Landing page port | `3000` |
 | Java version | 21 or later |
 
 ### Run tests
 
-If Maven is installed:
+Database tests, if Maven is installed:
 
 ```bash
 mvn test
 ```
 
-**Important:** Only one program should use a particular log file at a time. AppendDB does not prevent multiple programs from opening the same file, which could damage the log.
+Web app tests:
+
+```bash
+cd webapp
+./mvnw test
+```
+
+Only one program can use a log file at a time. While it is open, AppendDB holds a lock on `<log-file>.lock`, and a second console, server or GUI reports that the log is already in use. The empty lock file stays behind after closing; leave it there.
 
 ---
 
@@ -94,12 +168,14 @@ ncat localhost 7070
 
 ## 4. Available Commands
 
-AppendDB supports five commands.
+AppendDB supports these commands.
 
 | Command | Description | Response |
 |---|---|---|
-| `SET key value` | Stores a value or replaces an existing value | `OK` |
+| `SET key value [EX seconds]` | Stores a value or replaces an existing value, optionally expiring | `OK` |
 | `GET key` | Retrieves a value | Value or `(not found)` |
+| `EXISTS key` | Checks whether a key is present | `true` or `false` |
+| `KEYS` | Lists all keys on one line, sorted | the keys, or `(empty)` |
 | `DEL key` | Deletes a key | `OK` or `(not found)` |
 | `COMPACT` | Removes unnecessary old records | `OK (freed N bytes)` |
 | `EXIT` | Exits the console or disconnects the client | `Bye.` |
@@ -119,6 +195,17 @@ OK
 ```
 
 If the key already exists, the new value replaces the old value logically. A new record is appended to the log; the old record is not modified.
+
+To make a key expire, add `EX` and a number of seconds:
+
+```text
+SET session abc123 EX 60
+```
+
+After 60 seconds, `GET`, `EXISTS`, `KEYS` and `DEL` treat the key as missing, and compaction removes it.
+The log stores the moment of expiry, so restarting does not restart the countdown. A later `SET`
+without `EX` removes the expiry. Because a final `EX <number>` is read as an option, a value ending
+that way cannot be stored by command.
 
 ### 4.2 GET
 
@@ -299,6 +386,7 @@ Every record contains two sections:
 | Body | Operation | 1 byte | `1` for SET, `2` for DELETE |
 | Body | Key length | 4 bytes | Number of bytes in the key |
 | Body | Key | Variable | UTF-8 encoded key |
+| Body | Expiry time | 8 bytes | Milliseconds since 1970 (UTC), `0` for no expiry |
 | Body | Value length | 4 bytes | Number of bytes in the value |
 | Body | Value | Variable | UTF-8 encoded value |
 
@@ -392,14 +480,15 @@ The command:
 SET a 1
 ```
 
-Is stored as 19 bytes:
+Is stored as a 27-byte record:
 
 ```text
-00 00 00 0b   Body length = 11 bytes
-87 13 88 1c   CRC32 checksum
+00 00 00 13   Body length = 19 bytes
+ed 06 cd fb   CRC32 checksum
 01            Operation = SET
 00 00 00 01   Key length = 1
 61            Key = "a"
+00 00 00 00 00 00 00 00   Expiry = none
 00 00 00 01   Value length = 1
 31            Value = "1"
 ```
@@ -407,16 +496,14 @@ Is stored as 19 bytes:
 The record has:
 
 - 8 bytes of header.
-- 11 bytes of body.
-- 19 bytes in total.
+- 19 bytes of body.
+- 27 bytes in total.
 
-### 6.8 Compatibility note
+### 6.8 File header and version
 
-The record format does not contain a version number.
-
-Older log files created before checksums were introduced do not match the current format.
-
-Such files are treated as damaged and are emptied when opened by this version.
+Every log starts with 4 bytes: the letters `ADB` and the format version, currently `2`. Records follow
+it. A file with any other start is refused and left unchanged, so logs from earlier versions of
+AppendDB cannot be opened. There is no converter.
 
 ---
 
@@ -432,10 +519,10 @@ Whenever a SET or DELETE operation is performed, AppendDB follows these steps:
 2. **Calculate the checksum:** Generate the CRC32 checksum of the body.
 3. **Write the record:** Append the complete record to the log file in one write call.
 4. **Sync the file:** Force the written data to be synchronized with the storage device.
-5. **Update the index:** Update the in-memory index only after the write and sync succeed.
+5. **Update the MemTable:** Update the map only after the write and sync succeed.
 6. **Return success:** Send `OK` to the user.
 
-The index is updated only after the data is successfully written and synced.
+The MemTable is updated only after the data is successfully written and synced.
 
 This prevents the database from reporting a successful operation when the corresponding record was not saved successfully.
 
@@ -445,15 +532,9 @@ If writing or syncing fails, AppendDB attempts to restore the file to its previo
 
 When AppendDB starts, it reads the existing log file from the beginning.
 
-It rebuilds the in-memory index by processing each record.
-
-The index stores:
-
-- The key.
-- The position of its value in the file.
-- The length of its value.
-
-It does not store the complete value in memory.
+It rebuilds the MemTable by processing each record. The MemTable is a sorted map that holds, for each
+key, its value and expiry time, or a marker saying it was deleted. `GET` is answered from this map
+without reading the file, so all data must fit in memory.
 
 For example:
 
@@ -465,11 +546,11 @@ SET city Delhi
 SET name Sarah
 ```
 
-The index will contain:
+The MemTable will contain:
 
 ```text
-name → Position and length of Sarah
-city → Position and length of Delhi
+city → Delhi
+name → Sarah
 ```
 
 The latest record for each key determines its current value.
@@ -544,11 +625,8 @@ In this situation:
 
 Checksums are verified only when the database opens.
 
-During normal GET operations, AppendDB reads only the required value.
-
-It does not recalculate the checksum for every GET.
-
-Therefore, if data becomes damaged while the database is running, the damage might not be detected until the next restart.
+`GET` is answered from memory, so damage to the file while the database is running is not noticed
+until the next restart.
 
 ---
 
@@ -602,7 +680,7 @@ An atomic move means the replacement happens as one operation rather than gradua
 
 **Step 4: Reopen the database**
 
-Opens the new log file and rebuilds the in-memory index.
+Opens the new log file and rebuilds the MemTable.
 
 ### 8.2 What happens if the program crashes during compaction?
 
@@ -621,6 +699,17 @@ However, it does not synchronize the containing folder after the move.
 Because of this, a power failure immediately after compaction could cause the old log file to reappear on some file systems.
 
 If that happens, writes made since the previous compaction could be lost.
+
+---
+
+### 8.4 Automatic compaction
+
+A `SET` or `DEL` also compacts the log when it has at least 1,000 records and more than half of them
+are outdated: overwritten values, deleted values and the delete records. It runs under the write lock,
+so that one command takes longer and other clients wait. If it fails, the change stays saved, a warning
+is printed, and it is tried again after another 1,000 records.
+
+Expired values are dropped by any compaction, but expiry alone does not count towards starting one.
 
 ---
 
@@ -704,7 +793,7 @@ The Read-Write Lock prevents these problems.
 | UTF-8 | Converts text into bytes |
 | Big-endian | Stores the most significant byte first |
 | CRC32 | Detects accidental data corruption |
-| In-memory index | Stores the position and length of each value |
+| MemTable | Sorted in-memory map of each key to its value, or to a deletion marker |
 | Durability | Ensures successful writes are synchronized to storage |
 | Recovery | Removes incomplete or corrupted records |
 | Truncation | Cuts the file back to a specified length |
@@ -719,14 +808,14 @@ The Read-Write Lock prevents these problems.
 
 AppendDB is a lightweight Java-based key-value database that uses an append-only log for storing data.
 
-It supports SET, GET, DEL, COMPACT, and EXIT operations.
+It supports SET (with optional expiry), GET, EXISTS, KEYS, DEL, COMPACT and EXIT operations.
 
 Every change is stored as a binary record containing a header, operation, key, value, and checksum.
 
-The database maintains an in-memory index containing the positions and lengths of values rather than storing all values in memory.
+The database keeps a MemTable, a sorted map in memory holding each key with its value or a deletion marker. Every change is logged before the map is updated.
 
 When the database starts, it reads the log, validates records, checks checksums, and rebuilds the index. If it encounters an incomplete or corrupted record, it restores the file to the last valid record.
 
 Compaction removes outdated records by writing the latest active data into a temporary file and atomically replacing the original log.
 
-Finally, AppendDB uses Read-Write Locks to support safe access from multiple threads and provides both a console interface and a TCP server for interacting with the database.
+Finally, AppendDB uses Read-Write Locks to support safe access from multiple threads and can be used from a web app with accounts, a desktop window, a console or a TCP server.

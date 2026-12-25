@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Key - AppendDB</title>
+  <link rel="stylesheet" th:href="@{/style.css}">
+</head>
+<body>
+<main>
+  <th:block th:replace="~{menu :: top}"></th:block>
+
+  <form class="card" th:action="@{/save}" method="post" enctype="multipart/form-data">
+    <h2 th:text="${editing == null} ? 'New key' : 'Edit key'">New key</h2>
+    <div class="pair">
+      <label>Collection (optional) <input name="collection" list="collections" placeholder="shop" maxlength="50"
+        pattern="[^\s:]*" th:value="${editing?.collection}"></label>
+      <label>Key (no spaces) <input name="key" th:value="${editing?.name}" required maxlength="140" pattern="\S+"></label>
+    </div>
+    <datalist id="collections"><option th:each="c : ${collections}" th:value="${c}"></option></datalist>
+    <label>Value <textarea name="value" rows="4" maxlength="10000" th:text="${editing?.value}"></textarea></label>
+    <label>Or an image (PNG, JPEG, GIF or WebP, up to 2 MB). It replaces the text
+      <input type="file" name="image" id="image" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+    <img class="preview" th:if="${editing != null and editing.image}" th:src="@{/image(key=${editing.key})}" alt="The image stored now">
+    <label for="seconds">Expires in (seconds)</label>
+    <div class="row expiry">
+      <input id="seconds" name="seconds" type="number" min="1" max="315360000">
+      <button type="button" data-seconds="">Never</button>
+      <button type="button" data-seconds="60">1 min</button>
+      <button type="button" data-seconds="3600">1 hour</button>
+      <button type="button" data-seconds="86400">1 day</button>
+    </div>
+    <input type="hidden" name="removeExpiry" value="false">
+    <small id="hint" aria-live="polite"
+      th:data-left="${editing?.secondsLeft}"
+      th:text="${editing?.secondsLeft != null} ? 'Keeps the current expiry, ' + ${editing?.secondsLeft} + ' seconds left' : 'Never expires'">Never expires</small>
+    <div class="row">
+      <button class="green">Save</button>
+      <a th:href="@{/}">Cancel</a>
+    </div>
+  </form>
+</main>
+<script th:src="@{/expiry.js}"></script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My keys - AppendDB</title>
+  <link rel="stylesheet" th:href="@{/style.css}">
+</head>
+<body>
+<main>
+  <th:block th:replace="~{menu :: top}"></th:block>
+
+  <section class="card lilac">
+    <h2 th:text="${open.isEmpty() ? 'My keys' : open} + ' (' + ${items.size()} + ')'">My keys</h2>
+
+    <form class="search" th:action="@{/}" method="get" role="search">
+      <input type="hidden" name="in" th:value="${open}">
+      <input type="hidden" name="type" th:value="${type}">
+      <input name="q" type="search" th:value="${q}" placeholder="Search keys and text" aria-label="Search keys and text">
+      <select name="sort" aria-label="Sort by">
+        <option value="" th:selected="${sort == ''}">Name</option>
+        <option value="expiring" th:selected="${sort == 'expiring'}">Expiring first</option>
+        <option value="largest" th:selected="${sort == 'largest'}">Largest first</option>
+      </select>
+      <button>Search</button>
+    </form>
+
+    <nav class="row" th:if="${!collections.isEmpty()}" aria-label="Collections">
+      <b>Collections</b>
+      <a class="button" th:href="@{/(q=${q},sort=${sort},type=${type})}" th:attr="aria-current=${open.isEmpty()} ? 'page'">All</a>
+      <a class="button" th:each="c : ${collections}" th:href="@{/(in=${c.key},q=${q},sort=${sort},type=${type})}"
+        th:attr="aria-current=${c.key == open} ? 'page'" th:text="${c.key} + ' ' + ${c.value}"></a>
+    </nav>
+
+    <p class="note" th:if="${total == 0}">No keys yet. <a th:href="@{/new}">Create your first one</a></p>
+    <p class="note" th:if="${total > 0 and items.isEmpty()}">Nothing matches. <a th:href="@{/}">Clear filters</a></p>
+    <ul>
+      <li th:each="item : ${items}">
+        <div class="text">
+          <strong th:text="${open.isEmpty() ? item.key : item.name}"></strong>
+          <span class="value" th:if="${!item.image}" th:text="${item.value}"></span>
+          <a th:if="${item.image}" th:href="@{/image(key=${item.key})}" target="_blank" rel="noopener">
+            <img class="thumb" th:src="@{/image(key=${item.key})}" th:alt="${item.key}" loading="lazy"></a>
+          <small><span th:text="${item.image ? 'Image' : 'Text'} + ', ' + ${item.sizeText}"></span>
+            <span class="badge" th:if="${item.secondsLeft != null}" th:text="${item.timeLeft} + ' left'"></span></small>
+        </div>
+        <div class="row">
+          <a class="button blue" th:href="@{/new(edit=${item.key})}">Edit</a>
+          <form th:action="@{/delete}" method="post" onsubmit="return confirm('Delete this key? This cannot be undone.')">
+            <input type="hidden" name="key" th:value="${item.key}">
+            <button class="pink">Delete</button>
+          </form>
+        </div>
+      </li>
+    </ul>
+    <form th:if="${!open.isEmpty()}" th:action="@{/delete-collection}" method="post"
+      onsubmit="return confirm('Delete every key in this collection? This cannot be undone.')">
+      <input type="hidden" name="collection" th:value="${open}">
+      <button class="pink">Delete this collection</button>
+    </form>
+  </section>
+</main>
+</body>
+</html>
