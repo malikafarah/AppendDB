@@ -6,8 +6,10 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
@@ -108,6 +110,16 @@ public class AppendDB implements Closeable {
         lock.readLock().lock();
         try {
             return index.containsKey(key);
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /** A snapshot of the keys. It is a copy, so changing it does not change the database. */
+    public Set<String> keys(){
+        lock.readLock().lock();
+        try {
+            return new HashSet<>(index.keySet());
         } finally {
             lock.readLock().unlock();
         }

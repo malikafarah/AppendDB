@@ -1,6 +1,7 @@
 package appenddb;
 
 import java.io.PrintStream;
+import java.util.Set;
 
 /** The text commands, shared by the console (Main) and the network server (Server). */
 class Command {
@@ -38,6 +39,15 @@ class Command {
                     out.println(db.exists(parts[1]));
                 }
             }
+            case "KEYS" -> {
+                if (parts.length != 1) {
+                    out.println("ERROR: usage: KEYS");
+                } else {
+                    Set<String> keys = db.keys();
+                    // One line, because the server sends one reply line per command.
+                    out.println(keys.isEmpty() ? "(empty)" : String.join(" ", keys));
+                }
+            }
             case "DEL" -> {
                 if (parts.length != 2) {
                     out.println("ERROR: usage: DEL key");
@@ -56,7 +66,7 @@ class Command {
                 out.println("Bye.");
                 return false;
             }
-            default -> out.println("ERROR: unknown command '" + parts[0] + "'. Use SET, GET, EXISTS, DEL, COMPACT or EXIT.");
+            default -> out.println("ERROR: unknown command '" + parts[0] + "'. Use SET, GET, EXISTS, KEYS, DEL, COMPACT or EXIT.");
         }
         return true;
     }
