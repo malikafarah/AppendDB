@@ -8,6 +8,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -127,6 +129,51 @@ class WebAppTest {
         mvc.perform(get("/login")).andExpect(content().string(Matchers.containsString("Continue with Google")));
         mvc.perform(get("/oauth2/authorization/google"))
                 .andExpect(redirectedUrlPattern("https://accounts.google.com/**"));
+    }
+
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1, 2, 3};
+
+    private void upload(String as, String key, byte[] bytes) throws Exception {
+        mvc.perform(multipart("/save").file(new MockMultipartFile("image", "x.png", "image/png", bytes))
+                .with(user(as)).with(csrf()).param("key", key).param("value", ""));
+    }
+
+    @Test
+    void anImageIsReturnedOnlyToItsOwner() throws Exception {
+        upload("ivan", "photo", PNG);
+        mvc.perform(get("/image?key=photo").with(user("ivan")))
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(PNG));
+        mvc.perform(get("/image?key=photo").with(user("judy"))).andExpect(status().isNotFound());
+        mvc.perform(get("/image?key=photo")).andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    void somethingThatIsNotAnImageIsRefused() throws Exception {
+        upload("kim", "fake", "<svg onload=alert(1)>".getBytes());
+        assertFalse(db.exists("image:kim:fake"));
+    }
+
+    @Test
+    void aKeyHoldsTextOrAnImageNotBoth() throws Exception {
+        save("lee", "thing", "words");
+        upload("lee", "thing", PNG);
+        assertFalse(db.exists("data:lee:thing"));
+        save("lee", "thing", ""); // no new file and no text: the image stays
+        assertTrue(db.exists("image:lee:thing"));
+        save("lee", "thing", "words again");
+        assertFalse(db.exists("image:lee:thing"));
+        assertEquals("words again", db.get("data:lee:thing"));
+    }
+
+    @Test
+    void storageIsLimitedPerUser() throws Exception {
+        byte[] big = java.util.Arrays.copyOf(PNG, UserData.MAX_IMAGE_BYTES);
+        for (int i = 0; i < 9; i++) {
+            upload("mona", "big" + i, big);
+        }
+        assertTrue(db.exists("image:mona:big6"));
+        assertFalse(db.exists("image:mona:big8"));
     }
 
     @Test

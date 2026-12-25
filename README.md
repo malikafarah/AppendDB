@@ -63,6 +63,8 @@ A window for browsing, searching, saving, deleting and compacting, with one-clic
 
 A browser version with accounts: each person registers with a username and password (or uses Google), then adds, edits and deletes their own keys. Expiry can be set with one click: Never, 1 min, 1 hour or 1 day. Editing a key keeps its expiry unless you change it.
 
+A value can also be an image (PNG, JPEG, GIF or WebP, up to 2 MB). Each user can store 20 MB in total. Images are kept in the same log as Base64 text, which makes them about a third larger and, like all data, holds them in memory. Image uploads are only in the web app.
+
 ```bash
 cd webapp
 ./mvnw spring-boot:run
@@ -89,7 +91,7 @@ Restart the web app and the Google button appears. A Google account and a passwo
 - Five wrong passwords for one username from one address block further tries for 15 minutes.
 - One address can create 10 accounts per 15 minutes.
 
-There is no password reset or account deletion yet, and no limit on how much one user stores. Values are not encrypted, so whoever runs the server can read them.
+There is no password reset or account deletion yet, and no overall limit across all users. Values are not encrypted, so whoever runs the server can read them.
 
 ### Run the landing page
 

@@ -20,10 +20,13 @@
   <p class="note good" th:if="${message}" th:text="${message}"></p>
   <p class="note bad" th:if="${error}" th:text="${error}"></p>
 
-  <form class="card" th:action="@{/save}" method="post">
+  <form class="card" th:action="@{/save}" method="post" enctype="multipart/form-data">
     <h2 th:text="${editing == null} ? 'New key' : 'Edit key'">New key</h2>
     <label>Key (no spaces) <input name="key" th:value="${editing?.key}" required maxlength="200" pattern="\S+"></label>
     <label>Value <textarea name="value" rows="4" maxlength="10000" th:text="${editing?.value}"></textarea></label>
+    <label>Or an image (PNG, JPEG, GIF or WebP, up to 2 MB). It replaces the text
+      <input type="file" name="image" id="image" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+    <img class="preview" th:if="${editing != null and editing.image}" th:src="@{/image(key=${editing.key})}" alt="The image stored now">
     <label for="seconds">Expires in (seconds)</label>
     <div class="row expiry">
       <input id="seconds" name="seconds" type="number" min="1" max="315360000">
@@ -49,7 +52,9 @@
       <li th:each="item : ${items}">
         <div class="text">
           <strong th:text="${item.key}"></strong>
-          <span class="value" th:text="${item.value}"></span>
+          <span class="value" th:if="${!item.image}" th:text="${item.value}"></span>
+          <a th:if="${item.image}" th:href="@{/image(key=${item.key})}" target="_blank" rel="noopener">
+            <img class="thumb" th:src="@{/image(key=${item.key})}" th:alt="${item.key}" loading="lazy"></a>
           <small th:if="${item.secondsLeft != null}" th:text="'Expires in ' + ${item.secondsLeft} + ' seconds'"></small>
         </div>
         <div class="row">
