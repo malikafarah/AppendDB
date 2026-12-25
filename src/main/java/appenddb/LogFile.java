@@ -7,7 +7,7 @@ import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.zip.CRC32;
 
 /**
@@ -30,8 +30,12 @@ class LogFile implements Closeable {
         file = new RandomAccessFile(path.toFile(), "rw");
     }
 
-    /** Adds one record at the end and returns only once it has been synced to disk. */
-    void append(LogRecord record) throws IOException {
+    /**
+     * Adds one record at the end and returns only once it has been synced to disk.
+     *
+     * @return where the record's value was written
+     */
+    RecordPositions append(LogRecord record) throws IOException {
         byte[] key = record.key().getBytes(StandardCharsets.UTF_8);
         byte[] value = record.value().getBytes(StandardCharsets.UTF_8);
         int bodyLength = MIN_BODY_BYTES + key.length + value.length;
@@ -45,6 +49,7 @@ class LogFile implements Closeable {
         buffer.putInt(0, bodyLength);
         buffer.putInt(Integer.BYTES, checksum(buffer.array(), HEADER_BYTES, bodyLength));
 
+        // A read may have left the file pointer in the middle, so always seek to the end first.
         long end = file.length();
         file.seek(end);
         try {
@@ -54,6 +59,16 @@ class LogFile implements Closeable {
             file.setLength(end); // drop the failed record so later appends stay readable
             throw e;
         }
+        // The value is the last thing in the record.
+        return new RecordPositions(end + buffer.capacity() - value.length, value.length);
+    }
+
+    /** Reads one value. The position must come from append or replay. */
+    String read(RecordPositions where) throws IOException {
+        byte[] bytes = new byte[where.length()];
+        file.seek(where.position());
+        file.readFully(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     /**
@@ -62,7 +77,7 @@ class LogFile implements Closeable {
      *
      * @return the number of bytes cut off, 0 for a healthy log
      */
-    long replay(Consumer<LogRecord> consumer) throws IOException {
+    long replay(BiConsumer<LogRecord, RecordPositions> consumer) throws IOException {
         long length = file.length();
         long good = 0;
         file.seek(0);
@@ -78,8 +93,11 @@ class LogFile implements Closeable {
             if (checksum(body, 0, bodyLength) != expected) {
                 break;
             }
-            consumer.accept(decode(body, good));
+            LogRecord record = decode(body, good);
             good += HEADER_BYTES + bodyLength;
+            int keyLength = ByteBuffer.wrap(body).getInt(1); // 1 skips the op byte
+            int valueLength = bodyLength - MIN_BODY_BYTES - keyLength;
+            consumer.accept(record, new RecordPositions(good - valueLength, valueLength));
         }
         if (good < length) {
             file.setLength(good);

@@ -71,6 +71,24 @@ public class RecoveryTest {
         assertArrayEquals(before, Arrays.copyOf(after, before.length));
     }
 
+    @Test
+    void writeAfterReadingAnOldValueGoesToTheEnd() throws IOException {
+        try (AppendDB db = new AppendDB(log())) {
+            db.set("café", "पहला 🚀");
+            db.set("b", "second");
+            assertEquals("पहला 🚀", db.get("café")); // leaves the file pointer near the start
+            db.set("c", "third");
+            assertEquals("second", db.get("b"));
+            assertEquals("third", db.get("c"));
+        }
+        try (AppendDB db = new AppendDB(log())) {
+            assertEquals(0, db.discardedBytes());
+            assertEquals("पहला 🚀", db.get("café"));
+            assertEquals("second", db.get("b"));
+            assertEquals("third", db.get("c"));
+        }
+    }
+
     /** Writes a=1 then b=2 and returns the size of the log after the first record. */
     private int writeTwoRecords() throws IOException {
         try (AppendDB db = new AppendDB(log())) {

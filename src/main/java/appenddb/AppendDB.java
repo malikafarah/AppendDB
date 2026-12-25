@@ -8,13 +8,13 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
-/** A key-value map in memory, backed by an append-only log on disk. */
+/** A key-value store: values stay in an append-only log, and memory holds only where each one is. */
 public class AppendDB implements Closeable {
-    private final Map<String, String> data = new HashMap<>();
+    private final Map<String, RecordPositions> index = new HashMap<>();
     private final LogFile log;
     private final long discardedBytes;
 
-    /** Opens the log at the given path, creating it if needed, and rebuilds the map from it. */
+    /** Opens the log at the given path, creating it if needed, and rebuilds the index from it. */
     public AppendDB(Path path) throws IOException {
         log = new LogFile(path);
         try {
@@ -38,33 +38,42 @@ public class AppendDB implements Closeable {
 
     public String get(String key){
         Objects.requireNonNull(key, "key must not be null");
-        return data.get(key);
+        RecordPositions where = index.get(key);
+        if (where == null) {
+            return null;
+        }
+        try {
+            return log.read(where);
+        } catch (IOException e) {
+            throw new UncheckedIOException("could not read from the log", e);
+        }
     }
 
     public boolean delete(String key){
         Objects.requireNonNull(key, "key must not be null");
-        if (!data.containsKey(key)) {
+        if (!index.containsKey(key)) {
             return false; // nothing to remove, so nothing to log
         }
         write(LogRecord.delete(key));
         return true;
     }
 
-    /** Log first, then memory: if the disk write fails, the map is left unchanged. */
+    /** Log first, then memory: if the disk write fails, the index is left unchanged. */
     private void write(LogRecord record) {
+        RecordPositions where;
         try {
-            log.append(record);
+            where = log.append(record);
         } catch (IOException e) {
             throw new UncheckedIOException("could not write to the log", e);
         }
-        apply(record);
+        apply(record, where);
     }
 
     /** Used both for new changes and for replay, so the two cannot drift apart. */
-    private void apply(LogRecord record) {
+    private void apply(LogRecord record, RecordPositions where) {
         switch (record.op()) {
-            case SET -> data.put(record.key(), record.value());
-            case DELETE -> data.remove(record.key());
+            case SET -> index.put(record.key(), where);
+            case DELETE -> index.remove(record.key());
         }
     }
 
