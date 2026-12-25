@@ -22,7 +22,7 @@ public class Main {
 
     /** Reads one command per line until EXIT or end of input. Never throws on bad input. */
     static void run(BufferedReader in, PrintStream out, AppendDB db) throws IOException {
-        out.println("AppendDB ready. Commands: SET key value | GET key | DEL key | EXIT");
+        out.println("AppendDB ready. Commands: SET key value | GET key | DEL key | COMPACT | EXIT");
         String line;
         while (true) {
             out.print("> ");
@@ -75,11 +75,18 @@ public class Main {
                     out.println(db.delete(parts[1]) ? "OK" : "(not found)");
                 }
             }
+            case "COMPACT" -> {
+                if (parts.length != 1) {
+                    out.println("ERROR: usage: COMPACT");
+                } else {
+                    out.println("OK (freed " + db.compact() + " bytes)");
+                }
+            }
             case "EXIT" -> {
                 out.println("Bye.");
                 return false;
             }
-            default -> out.println("ERROR: unknown command '" + parts[0] + "'. Use SET, GET, DEL or EXIT.");
+            default -> out.println("ERROR: unknown command '" + parts[0] + "'. Use SET, GET, DEL, COMPACT or EXIT.");
         }
         return true;
     }

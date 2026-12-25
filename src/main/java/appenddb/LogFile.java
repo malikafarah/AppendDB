@@ -36,6 +36,23 @@ class LogFile implements Closeable {
      * @return where the record's value was written
      */
     RecordPositions append(LogRecord record) throws IOException {
+        return write(record, true);
+    }
+
+    /** For bulk copying. Nothing is safe on disk until sync() is called. */
+    RecordPositions appendWithoutSync(LogRecord record) throws IOException {
+        return write(record, false);
+    }
+
+    void sync() throws IOException {
+        file.getFD().sync();
+    }
+
+    long size() throws IOException {
+        return file.length();
+    }
+
+    private RecordPositions write(LogRecord record, boolean syncNow) throws IOException {
         byte[] key = record.key().getBytes(StandardCharsets.UTF_8);
         byte[] value = record.value().getBytes(StandardCharsets.UTF_8);
         int bodyLength = MIN_BODY_BYTES + key.length + value.length;
@@ -54,7 +71,9 @@ class LogFile implements Closeable {
         file.seek(end);
         try {
             file.write(buffer.array());
-            file.getFD().sync(); // without this the bytes may still be only in the OS cache
+            if (syncNow) {
+                sync(); // without this the bytes may still be only in the OS cache
+            }
         } catch (IOException e) {
             file.setLength(end); // drop the failed record so later appends stay readable
             throw e;

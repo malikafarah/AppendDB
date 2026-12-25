@@ -63,6 +63,14 @@ public class CommandTest {
     }
 
     @Test
+    void compactCommandKeepsData() throws IOException {
+        String out = run("SET a 1\nSET a 2\nCOMPACT\nGET a\nCOMPACT now\nEXIT\n");
+        assertTrue(out.contains("OK (freed "));
+        assertTrue(out.contains("> 2"));
+        assertTrue(out.contains("usage: COMPACT"));
+    }
+
+    @Test
     void commandsAreCaseInsensitive() throws IOException {
         assertTrue(run("set a hello\nget a\nexit\n").contains("hello"));
     }
