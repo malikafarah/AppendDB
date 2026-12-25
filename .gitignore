@@ -1,3 +1,8 @@
 appenddb.log
 appenddb.log.compact
 appenddb.log.lock
+webapp/target/
+webapp/web.log
+webapp/web.log.lock
+webapp/web.log.compact
+webapp/secrets.properties

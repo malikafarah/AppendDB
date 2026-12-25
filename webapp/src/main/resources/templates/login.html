@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in - AppendDB</title>
+  <link rel="stylesheet" th:href="@{/style.css}">
+</head>
+<body>
+<main class="narrow">
+  <h1 class="card yellow">AppendDB</h1>
+  <form class="card" th:action="@{/login}" method="post">
+    <h2>Log in</h2>
+    <p class="note good" th:if="${message}" th:text="${message}"></p>
+    <p class="note good" th:if="${param.logout}">You are logged out</p>
+    <p class="note bad" th:if="${param.error}">Sign-in failed. Check your details and try again</p>
+    <p class="note bad" th:if="${param.blocked}">Too many failed attempts. Wait 15 minutes and try again</p>
+    <a class="button google" th:if="${google}" th:href="@{/oauth2/authorization/google}">Continue with Google</a>
+    <p class="or" th:if="${google}">or use a password</p>
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="green">Log in</button>
+    <p>New here? <a th:href="@{/register}">Create an account</a></p>
+  </form>
+  <p><a th:href="${landingUrl}">About AppendDB</a></p>
+</main>
+</body>
+</html>
