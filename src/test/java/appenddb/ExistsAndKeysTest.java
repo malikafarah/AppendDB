@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,5 +52,35 @@ public class ExistsAndKeysTest {
         assertEquals("false", run("exists b"));
         assertEquals("ERROR: usage: EXISTS key", run("EXISTS"));
         assertEquals(size, Files.size(dir.resolve("test.log")));
+    }
+
+    @Test
+    void keysListsLiveKeys() {
+        assertEquals(Set.of(), db.keys());
+        db.set("a", "1");
+        db.set("b", "2");
+        db.set("a", "3");
+        db.delete("b");
+        assertEquals(Set.of("a"), db.keys());
+    }
+
+    @Test
+    void changingTheReturnedSetDoesNotChangeTheDatabase() {
+        db.set("a", "1");
+        Set<String> keys = db.keys();
+        keys.clear();
+        assertTrue(db.exists("a"));
+        db.set("b", "2");
+        assertEquals(Set.of(), keys); // a snapshot, not a live view
+    }
+
+    @Test
+    void keysCommandRepliesOnOneLine() {
+        assertEquals("(empty)", run("KEYS"));
+        db.set("a", "1");
+        assertEquals("a", run("keys"));
+        db.set("b", "2");
+        assertEquals(Set.of("a", "b"), Set.of(run("KEYS").split(" ")));
+        assertEquals("ERROR: usage: KEYS", run("KEYS a"));
     }
 }
