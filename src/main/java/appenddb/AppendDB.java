@@ -21,12 +21,18 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  * index or the log takes the write lock and runs alone.
  */
 public class AppendDB implements Closeable {
+    /** Below this many records, rewriting the log is not worth it. */
+    private static final int MIN_RECORDS_TO_COMPACT = 1000;
+
     private final Map<String, RecordPositions> index = new HashMap<>();
     private final Path path;
     private final Clock clock;
     private LogFile log; // replaced by compact()
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final long discardedBytes;
+    private final int minRecordsToCompact;
+    private long records; // records in the log, live and outdated
+    private long retryAt; // after a failed compaction, wait until the log has this many records
 
     /** Opens the log at the given path, creating it if needed, and rebuilds the index from it. */
     public AppendDB(Path path) throws IOException {
@@ -35,6 +41,11 @@ public class AppendDB implements Closeable {
 
     /** As above, reading the time for expiry from the given clock. */
     public AppendDB(Path path, Clock clock) throws IOException {
+        this(path, clock, MIN_RECORDS_TO_COMPACT);
+    }
+
+    AppendDB(Path path, Clock clock, int minRecordsToCompact) throws IOException {
+        this.minRecordsToCompact = minRecordsToCompact;
         this.path = path;
         this.clock = clock;
         // Left by an interrupted compaction. The swap never happened, so the log is still complete.
@@ -46,6 +57,7 @@ public class AppendDB implements Closeable {
     private long open() throws IOException {
         log = new LogFile(path);
         index.clear();
+        records = 0;
         try {
             return log.replay(this::apply);
         } catch (IOException | RuntimeException e) {
@@ -185,10 +197,30 @@ public class AppendDB implements Closeable {
             throw new UncheckedIOException("could not write to the log", e);
         }
         apply(record, where);
+        compactIfMostlyOutdated();
+    }
+
+    /** Runs under the write lock, which the caller of write already holds. */
+    private void compactIfMostlyOutdated() {
+        // Every record that is not some key's latest SET is outdated: overwritten values, deleted
+        // values, and the DELETE records themselves.
+        long outdated = records - index.size();
+        if (records < minRecordsToCompact || records < retryAt || outdated * 2 <= records) {
+            return;
+        }
+        try {
+            compact();
+            retryAt = 0;
+        } catch (UncheckedIOException e) {
+            // The change is already saved, so reporting an error for it would be wrong.
+            System.err.println("WARNING: automatic " + e.getMessage());
+            retryAt = records + minRecordsToCompact;
+        }
     }
 
     /** Used both for new changes and for replay, so the two cannot drift apart. */
     private void apply(LogRecord record, RecordPositions where) {
+        records++;
         switch (record.op()) {
             case SET -> index.put(record.key(), where);
             case DELETE -> index.remove(record.key());

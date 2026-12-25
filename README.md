@@ -637,6 +637,17 @@ If that happens, writes made since the previous compaction could be lost.
 
 ---
 
+### 8.4 Automatic compaction
+
+A `SET` or `DEL` also compacts the log when it has at least 1,000 records and more than half of them
+are outdated: overwritten values, deleted values and the delete records. It runs under the write lock,
+so that one command takes longer and other clients wait. If it fails, the change stays saved, a warning
+is printed, and it is tried again after another 1,000 records.
+
+Expired values are dropped by any compaction, but expiry alone does not count towards starting one.
+
+---
+
 ## 9. Thread Safety
 
 Thread safety allows multiple threads to use the same database without interfering with one another.
