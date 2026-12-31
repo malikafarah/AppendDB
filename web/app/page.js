@@ -1,10 +1,10 @@
 import Demo from "./Demo";
 
 const REPOSITORY = "https://github.com/malikafarah/AppendDB";
-// The web app in ../webapp. Set NEXT_PUBLIC_APP_URL when building if it is hosted somewhere else.
+// the ../webapp url, set NEXT_PUBLIC_APP_URL if hosted elsewhere
 const APP = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:8080";
 
-// The log file after "SET a 1": a 4-byte file header, then one 27-byte record.
+// log after "SET a 1": header + one record
 const FIELDS = [
   ["file", "41 44 42 02", "File header: ADB, format 2"],
   ["len", "00 00 00 13", "Body length: 19"],
@@ -18,7 +18,7 @@ const FIELDS = [
 ];
 
 const BYTES = FIELDS.flatMap(([kind, bytes]) => bytes.split(" ").map((byte) => [kind, byte]));
-// Which field each byte belongs to, so a field and its legend line light up together.
+// byte -> field, for the hover highlight
 const FIELD_OF = FIELDS.flatMap(([, bytes], i) => bytes.split(" ").map(() => i));
 const ROWS = Array.from({ length: Math.ceil(BYTES.length / 8) }, (_, i) => BYTES.slice(i * 8, i * 8 + 8));
 

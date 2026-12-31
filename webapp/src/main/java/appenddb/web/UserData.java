@@ -10,32 +10,28 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 
 /**
- * One user's keys. Text is stored as "data:user:key" and an image as "image:user:key", so text can
- * never be mistaken for an image; a key lives under only one of the two. Every method takes the user
- * from the login session, never from the request, so nobody can name another user's data.
+ * One user's keys: data:user:key for text, image:user:key for images.
+ * user always comes from the session, never the request.
  */
 @Service
 class UserData {
-    /**
-     * For an image, value is null and the picture is fetched separately. Size is the number of stored
-     * characters, which for this data is close to the bytes of memory it takes.
-     */
+    /** value is null for images (fetched separately). size = stored chars, roughly bytes in memory */
     record Item(String key, String value, Long secondsLeft, boolean image, int size) {
         public String sizeText() {
-            return readableSize(image ? size * 3L / 4 : size); // Base64 is 4 characters per 3 bytes
+            return readableSize(image ? size * 3L / 4 : size); // base64 is 4 chars per 3 bytes
         }
 
         public String timeLeft() {
             return secondsLeft == null ? "" : readableTime(secondsLeft);
         }
 
-        /** The part before the first ':', which groups keys together. Empty if there is none. */
+        /** prefix before ':' or empty */
         public String collection() {
             int colon = key.indexOf(':');
             return colon > 0 && colon < key.length() - 1 ? key.substring(0, colon) : "";
         }
 
-        /** The key as shown inside its collection. */
+        /** key without the prefix */
         public String name() {
             return collection().isEmpty() ? key : key.substring(collection().length() + 1);
         }
@@ -46,7 +42,7 @@ class UserData {
     private static final int MAX_KEY = 200;
     private static final int MAX_VALUE = 10_000;
     static final int MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-    /** Characters stored per user. Everything is held in memory, so one user must not take it all. */
+    /** per user quota, it's all in RAM */
     static final long QUOTA = 20L * 1024 * 1024;
 
     private final AppendDB db;
@@ -64,7 +60,7 @@ class UserData {
                 .distinct()
                 .sorted()
                 .map(key -> find(user, key))
-                .filter(Objects::nonNull) // expired since keys() was called
+                .filter(Objects::nonNull) // expired after keys()
                 .toList();
     }
 
@@ -84,7 +80,7 @@ class UserData {
         return new Item(key, value, left == null ? null : (left.toMillis() + 999) / 1000, image, held.length());
     }
 
-    /** The user's image under this key, or null. */
+    /** null if none */
     Picture picture(String user, String key) {
         String base64 = db.get(imagePrefix(user) + key);
         if (base64 == null) {
@@ -95,11 +91,9 @@ class UserData {
     }
 
     /**
-     * Creates or changes a key. An uploaded image wins over the text. Saving an image key with no new
-     * file and no text keeps the picture, so that only its expiry can be changed. With no number of
-     * seconds an existing expiry is kept, unless the user asked for it to be removed.
-     *
-     * @throws IllegalArgumentException with a message for the user
+     * create or edit. upload beats text. image with nothing new keeps the picture.
+     * TTL stays unless a new one is given or it's removed
+     * throws IllegalArgumentException with a user facing message
      */
     synchronized void save(String user, String key, String text, byte[] upload, Long seconds,
             boolean removeExpiry) {
@@ -140,7 +134,7 @@ class UserData {
         if (seconds != null) {
             expiry = Duration.ofSeconds(seconds);
         } else if (!removeExpiry && existing != null) {
-            // Also carries the expiry across when text replaces an image, or the other way round.
+            // keeps TTL when switching text <-> image too
             expiry = db.timeToLive(existing.image() ? imagePrefix(user) + key : textPrefix(user) + key);
         }
         if (expiry == null) {
@@ -156,7 +150,7 @@ class UserData {
         db.delete(imagePrefix(user) + key);
     }
 
-    /** Deletes every key in one of the user's collections and returns how many there were. */
+    /** returns how many were deleted */
     synchronized int deleteCollection(String user, String collection) {
         List<Item> members = list(user).stream()
                 .filter(item -> !collection.isEmpty() && item.collection().equals(collection))
@@ -165,7 +159,7 @@ class UserData {
         return members.size();
     }
 
-    /** What a user's keys count towards the quota. */
+    /** counts towards quota */
     static long used(List<Item> items) {
         return items.stream().mapToLong(item -> item.key().length() + item.size()).sum();
     }
@@ -188,7 +182,7 @@ class UserData {
         return s < 86400 ? s / 3600 + "h " + s % 3600 / 60 + "m" : s / 86400 + "d " + s % 86400 / 3600 + "h";
     }
 
-    /** The image type, judged by the file's first bytes rather than its name. SVG can run scripts, so no. */
+    /** check magic bytes, not the name. no SVG (scripts) */
     private static String type(byte[] b) {
         if (starts(b, 0, 0x89, 'P', 'N', 'G')) {
             return "image/png";

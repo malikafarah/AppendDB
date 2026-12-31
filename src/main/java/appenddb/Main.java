@@ -6,7 +6,7 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.file.Path;
 
-/** Command-line front end: reads lines and hands them to Command. */
+/** console front end */
 public class Main {
 
     public static void main(String[] args) throws IOException {
@@ -23,7 +23,7 @@ public class Main {
         }
     }
 
-    /** Reads one command per line until EXIT or end of input. Never throws on bad input. */
+    /** loop until EXIT or EOF, bad input shouldn't crash it */
     static void run(BufferedReader in, PrintStream out, AppendDB db) throws IOException {
         out.println("AppendDB ready. Commands: SET key value [EX seconds] | GET key | EXISTS key | KEYS | DEL key | COMPACT | EXIT");
         String line;
@@ -31,7 +31,7 @@ public class Main {
             out.print("> ");
             out.flush();
             line = in.readLine();
-            if (line == null) {          // end of input (Ctrl+Z / Ctrl+D / closed pipe)
+            if (line == null) {          // EOF
                 out.println();
                 return;
             }

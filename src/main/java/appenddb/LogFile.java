@@ -12,18 +12,17 @@ import java.util.function.Consumer;
 import java.util.zip.CRC32;
 
 /**
- * Append-only file of records. The file starts with 4 bytes, "ADB" and a format version, and each
- * record after that is a header followed by a body:
+ * Append-only log. Starts with "ADB" + version byte, then records:
  *
  * <pre>
- * header: body length (4 bytes) | CRC32 of the body (4 bytes)
- * body:   op (1 byte) | key length (4 bytes) | key | expiry (8 bytes) | value length (4 bytes) | value
+ * header: body length (4) , CRC32 of body (4)
+ * body:   op (1) , key length (4) , key , expiry (8) , value length (4) , value
  * </pre>
  *
- * Lengths count UTF-8 bytes, not characters.
+ * Lengths are in UTF-8 bytes, not chars.
  */
 class LogFile implements Closeable {
-    private static final byte[] FILE_HEADER = {'A', 'D', 'B', 2}; // 2 added the expiry time
+    private static final byte[] FILE_HEADER = {'A', 'D', 'B', 2}; // v2 added expiry
     private static final int HEADER_BYTES = 2 * Integer.BYTES;
     private static final int MIN_BODY_BYTES = 1 + 2 * Integer.BYTES + Long.BYTES; // empty key and value
 
@@ -40,8 +39,8 @@ class LogFile implements Closeable {
     }
 
     /**
-     * Writes the header into a new file, and refuses a file that has a different one. Without this,
-     * a log in another format would look damaged and be cut to nothing.
+     * write the header on a new file, reject a wrong one.
+     * otherwise an old format looks corrupt and gets wiped
      */
     private void checkFileHeader(Path path) throws IOException {
         byte[] found = new byte[(int) Math.min(file.length(), FILE_HEADER.length)];
@@ -50,19 +49,19 @@ class LogFile implements Closeable {
             throw new IOException(path + " is not a version " + FILE_HEADER[3]
                     + " AppendDB log; it has been left unchanged");
         }
-        if (found.length < FILE_HEADER.length) { // new, or the program stopped while creating it
+        if (found.length < FILE_HEADER.length) { // new file, or we died while creating it
             file.seek(0);
             file.write(FILE_HEADER);
             sync();
         }
     }
 
-    /** Adds one record at the end and returns only once it has been synced to disk. */
+    /** append and fsync */
     void append(LogRecord record) throws IOException {
         write(record, true);
     }
 
-    /** For bulk copying. Nothing is safe on disk until sync() is called. */
+    /** bulk copy, call sync() after */
     void appendWithoutSync(LogRecord record) throws IOException {
         write(record, false);
     }
@@ -80,7 +79,7 @@ class LogFile implements Closeable {
         byte[] value = record.value().getBytes(StandardCharsets.UTF_8);
         int bodyLength = MIN_BODY_BYTES + key.length + value.length;
 
-        // Assemble the whole record in memory so it reaches the file in one write.
+        // build it first so it's a single write
         ByteBuffer buffer = ByteBuffer.allocate(HEADER_BYTES + bodyLength);
         buffer.position(HEADER_BYTES);
         buffer.put((byte) record.op().code);
@@ -90,25 +89,23 @@ class LogFile implements Closeable {
         buffer.putInt(0, bodyLength);
         buffer.putInt(Integer.BYTES, checksum(buffer.array(), HEADER_BYTES, bodyLength));
 
-        // Always add at the end, wherever the file pointer was left.
+        // always append
         long end = file.length();
         file.seek(end);
         try {
             file.write(buffer.array());
             if (syncNow) {
-                sync(); // without this the bytes may still be only in the OS cache
+                sync(); // otherwise it might still be in the OS cache
             }
         } catch (IOException e) {
-            file.setLength(end); // drop the failed record so later appends stay readable
+            file.setLength(end); // undo the half written record
             throw e;
         }
     }
 
     /**
-     * Passes every good record to the consumer, oldest first. At the first incomplete or
-     * mismatched record, cuts the file back to the end of the last good one.
-     *
-     * @return the number of bytes cut off, 0 for a healthy log
+     * replay oldest first. stops at the first bad record and truncates there.
+     * returns bytes cut (0 = all good)
      */
     long replay(Consumer<LogRecord> consumer) throws IOException {
         long length = file.length();
@@ -117,7 +114,7 @@ class LogFile implements Closeable {
         while (length - good >= HEADER_BYTES) {
             int bodyLength = file.readInt();
             int expected = file.readInt();
-            // Check before allocating: a damaged length could be negative or gigabytes.
+            // check before allocating, length could be garbage
             if (bodyLength < MIN_BODY_BYTES || bodyLength > length - good - HEADER_BYTES) {
                 break;
             }
@@ -137,10 +134,7 @@ class LogFile implements Closeable {
         return length - good;
     }
 
-    /**
-     * Reads a body whose checksum matched. If it still makes no sense, it was not damaged in
-     * storage but written by different code, so fail instead of cutting it off.
-     */
+    /** checksum was fine, so if this fails it isn't corruption. throw, don't truncate */
     private static LogRecord decode(byte[] body, long offset) throws IOException {
         ByteBuffer buffer = ByteBuffer.wrap(body);
         try {

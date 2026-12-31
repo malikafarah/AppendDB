@@ -51,7 +51,7 @@ public class ServerTest {
         }
 
         String ask(String command) throws IOException {
-            out.print(command + "\r\n"); // the line ending telnet sends
+            out.print(command + "\r\n"); // telnet line ending
             out.flush();
             return in.readLine();
         }
@@ -77,9 +77,9 @@ public class ServerTest {
         try (Client a = new Client()) {
             a.out.print("SET kept yes\nSET city New");
             a.out.flush();
-            a.socket.shutdownOutput(); // disconnect before the newline
+            a.socket.shutdownOutput(); // hang up before the newline
             assertEquals("OK", a.in.readLine());
-            assertNull(a.in.readLine()); // the server has finished with this client
+            assertNull(a.in.readLine()); // server is done with this one
         }
         assertEquals("yes", db.get("kept"));
         assertNull(db.get("city"));

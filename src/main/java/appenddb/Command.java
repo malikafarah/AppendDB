@@ -6,17 +6,17 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** The text commands, shared by the console (Main) and the network server (Server). */
+/** command parsing, used by both the console and the server */
 class Command {
-    /** A value, then "EX" and a number of seconds at the very end of the line. */
+    /** value EX seconds */
     private static final Pattern EXPIRY = Pattern.compile("(.*?)\\s+EX\\s+(-?\\d+)", Pattern.CASE_INSENSITIVE);
 
-    /** Executes one line. Returns false when the user asked to leave. */
+    /** false means exit */
     static boolean execute(String line, PrintStream out, AppendDB db) {
         if (line.isEmpty()) {
             return true;
         }
-        // Limit 3 keeps everything after the key together, so "SET city New Delhi" stores "New Delhi".
+        // limit 3 so "SET city New Delhi" keeps the space
         String[] parts = line.split("\\s+", 3);
         String command = parts[0].toUpperCase();
 
@@ -30,7 +30,7 @@ class Command {
                         try {
                             Duration timeToLive = Duration.ofSeconds(Long.parseLong(expiry.group(2)));
                             db.set(parts[1], expiry.group(1), timeToLive);
-                        } catch (IllegalArgumentException | ArithmeticException e) { // zero, negative or huge
+                        } catch (IllegalArgumentException | ArithmeticException e) { // 0, negative or way too big
                             out.println("ERROR: EX needs a positive, reasonable number of seconds");
                             return true;
                         }
@@ -60,7 +60,7 @@ class Command {
                     out.println("ERROR: usage: KEYS");
                 } else {
                     Set<String> keys = db.keys();
-                    // One line, because the server sends one reply line per command.
+                    // server replies are one line each
                     out.println(keys.isEmpty() ? "(empty)" : String.join(" ", keys));
                 }
             }

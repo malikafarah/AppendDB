@@ -77,7 +77,7 @@ public class CompactionTest {
         }
     }
 
-    /** As if the power failed before the swap: the log is whole and a temporary file is lying around. */
+    /** crash before the swap: log is fine, temp file left over */
     @Test
     void leftoverTemporaryFileIsDiscarded() throws IOException {
         try (AppendDB db = new AppendDB(log())) {
@@ -96,7 +96,7 @@ public class CompactionTest {
     void failedCompactionLeavesTheDatabaseUsable() throws IOException {
         try (AppendDB db = new AppendDB(log())) {
             db.set("a", "1");
-            // A non-empty directory where the temporary file should go makes compaction fail.
+            // same trick to make it fail
             Path blocker = Compactor.temporaryFor(log());
             Files.createDirectory(blocker);
             Files.createFile(blocker.resolve("x"));

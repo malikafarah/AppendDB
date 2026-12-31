@@ -20,7 +20,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Everything except signing in and signing up needs a login. CSRF protection is on by default. */
+/** everything but login/signup needs auth. CSRF is on by default */
 @Configuration
 class SecurityConfig {
     static final int MAX_FAILURES = 5;
@@ -45,7 +45,7 @@ class SecurityConfig {
                         .permitAll())
                 .addFilterBefore(blockGuessing(attempts), UsernamePasswordAuthenticationFilter.class);
 
-        // Google sign-in is offered only when its credentials are configured.
+        // only if google credentials are set
         if (!googleId.isBlank() && !googleSecret.isBlank()) {
             var google = CommonOAuth2Provider.GOOGLE.getBuilder("google")
                     .clientId(googleId.trim()).clientSecret(googleSecret.trim()).build();
@@ -59,8 +59,8 @@ class SecurityConfig {
     }
 
     /**
-     * Refuses a login once one address has failed too often for one username, before the password is
-     * even checked. Counting both together means a stranger cannot lock you out of your own account.
+     * block before checking the password after too many fails. keyed on ip + username
+     * so strangers can't lock you out
      */
     private static OncePerRequestFilter blockGuessing(Attempts attempts) {
         var loginForm = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/login");

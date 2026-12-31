@@ -44,7 +44,7 @@ class PageController {
         return google;
     }
 
-    /** The project's landing page, linked from every page. */
+    /** landing page link */
     @ModelAttribute("landingUrl")
     String landingUrl(@Value("${appenddb.landing-url}") String url) {
         return url;
@@ -86,10 +86,10 @@ class PageController {
             @RequestParam(required = false, defaultValue = "") String type,
             @RequestParam(required = false, defaultValue = "") String sort, Model model) {
         CurrentUser user = CurrentUser.of(login);
-        List<UserData.Item> all = data.list(user.id()); // already sorted by key
+        List<UserData.Item> all = data.list(user.id()); // already sorted
         Map<String, Long> collections = all.stream().filter(item -> !item.collection().isEmpty())
                 .collect(Collectors.groupingBy(UserData.Item::collection, TreeMap::new, Collectors.counting()));
-        String shown = collections.containsKey(open) ? open : ""; // a collection ends with its last key
+        String shown = collections.containsKey(open) ? open : ""; // collection disappears with its last key
         String wanted = q.trim().toLowerCase(Locale.ROOT);
 
         Comparator<UserData.Item> order = switch (sort) {
@@ -106,7 +106,7 @@ class PageController {
                     case "expiring" -> item.secondsLeft() != null;
                     default -> true;
                 })
-                // Searches key names and text values, not the encoded bytes of images.
+                // search names and text, not image base64
                 .filter(item -> item.key().toLowerCase(Locale.ROOT).contains(wanted)
                         || (!item.image() && item.value().toLowerCase(Locale.ROOT).contains(wanted)))
                 .sorted(order)
@@ -123,7 +123,7 @@ class PageController {
         return "keys";
     }
 
-    /** The form, empty for a new key or filled in to edit one. */
+    /** blank for new, prefilled for edit */
     @GetMapping("/new")
     String editor(Authentication login, @RequestParam(required = false) String edit, Model model) {
         CurrentUser user = CurrentUser.of(login);
@@ -158,7 +158,7 @@ class PageController {
             redirect.addFlashAttribute("message", "Saved " + key);
             int colon = key.indexOf(':');
             if (colon > 0) {
-                redirect.addAttribute("in", key.substring(0, colon)); // show where it went
+                redirect.addAttribute("in", key.substring(0, colon)); // jump to where it went
             }
         } catch (NumberFormatException e) {
             redirect.addFlashAttribute("error", "Expiry must be a whole number of seconds");
@@ -177,7 +177,7 @@ class PageController {
         return "redirect:/";
     }
 
-    /** One of the signed-in user's own images; anyone else's key is simply not found. */
+    /** only your own images, others 404 */
     @GetMapping("/image")
     ResponseEntity<byte[]> image(Authentication login, @RequestParam String key) {
         UserData.Picture picture = data.picture(CurrentUser.of(login).id(), key);

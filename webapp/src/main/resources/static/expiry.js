@@ -1,4 +1,4 @@
-// The quick expiry buttons. "Never" also tells the server to drop an expiry the key already has.
+// quick expiry buttons. "Never" also clears an existing one
 const box = document.getElementById("seconds");
 const remove = document.querySelector("[name=removeExpiry]");
 const hint = document.getElementById("hint");
@@ -23,7 +23,7 @@ box.addEventListener("input", () => {
   show(null);
 });
 
-// Say so before uploading a file the server would refuse.
+// warn before uploading something too big
 const picker = document.getElementById("image");
 picker.addEventListener("change", () => {
   const tooBig = picker.files[0] && picker.files[0].size > 2 * 1024 * 1024;

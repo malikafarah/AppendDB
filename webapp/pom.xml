@@ -30,7 +30,7 @@
 
   <build>
     <plugins>
-      <!-- The database is compiled straight from the main project, so there is only one copy of it. -->
+      <!-- compile the db from the main project, no second copy -->
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>build-helper-maven-plugin</artifactId>

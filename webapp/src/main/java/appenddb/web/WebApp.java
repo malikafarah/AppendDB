@@ -14,7 +14,7 @@ public class WebApp {
         SpringApplication.run(WebApp.class, args);
     }
 
-    /** One database for the whole application. Spring closes it on shutdown. */
+    /** one db for the app, spring closes it */
     @Bean
     AppendDB database(@Value("${appenddb.data-file}") Path file) throws IOException {
         return new AppendDB(file);

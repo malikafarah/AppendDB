@@ -8,11 +8,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
 /**
- * Keeps a second database from opening the same log. The lock is on a separate "name.lock" file,
- * because compaction closes and replaces the log, which would drop a lock held on the log itself.
+ * Stops two processes opening the same log. Uses a separate .lock file since compaction replaces the log.
  *
- * <p>The operating system releases the lock when the program ends, even after a crash. The empty
- * file stays behind: deleting it would let two programs each lock a different file of that name.
+ * <p>The OS drops the lock if we crash. Don't delete the file, two programs could end up locking different ones.
  */
 class LogLock implements Closeable {
     private final FileChannel channel;
@@ -22,11 +20,10 @@ class LogLock implements Closeable {
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         boolean locked = false;
         try {
-            // null means another program holds it, the exception that this program already does
+            // null = another process has it, exception = we already do
             locked = channel.tryLock() != null;
         } catch (OverlappingFileLockException e) {
-            // shortcut: on Linux and macOS, closing this second channel can drop the first one's
-            // lock. Only a program that opens one log twice gets here.
+            // close it here would be nice, but on linux/mac that can drop the first lock too
         } finally {
             if (!locked) {
                 channel.close();
@@ -37,7 +34,7 @@ class LogLock implements Closeable {
         }
     }
 
-    /** Closing the channel releases the lock. */
+    /** closing also unlocks */
     @Override
     public void close() throws IOException {
         channel.close();

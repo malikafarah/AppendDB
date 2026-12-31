@@ -8,7 +8,7 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 
-/** The neobrutalist look: flat colour, thick black outlines and hard shadows. */
+/** neobrutalism: flat colours, black borders, hard shadows */
 final class Neo {
     static final Color INK = new Color(0x111111);
     static final Color PAPER = new Color(0xFFF4E0);
@@ -32,7 +32,7 @@ final class Neo {
         JLabel label = new JLabel(text);
         label.setFont(font);
         label.setForeground(INK);
-        label.putClientProperty("html.disable", true); // stored text is never markup
+        label.putClientProperty("html.disable", true); // never render stored text as html
         return label;
     }
 
@@ -40,7 +40,7 @@ final class Neo {
         return new CompoundBorder(new LineBorder(INK, 3), new EmptyBorder(padY, padX, padY, padX));
     }
 
-    /** A black-edged box with a shadow down and to the right. */
+    /** bordered box with shadow */
     static JPanel card(Color fill, LayoutManager layout) {
         JPanel panel = new JPanel(layout) {
             @Override
@@ -59,7 +59,7 @@ final class Neo {
         return panel;
     }
 
-    /** A button that sinks into its shadow while pressed. */
+    /** button that presses into its shadow */
     static JButton button(String text, Color fill) {
         JButton button = new JButton(text) {
             @Override
@@ -102,7 +102,7 @@ final class Neo {
         return button;
     }
 
-    /** Outlines a text box and turns it yellow while it has the cursor. */
+    /** yellow when focused */
     static <T extends javax.swing.text.JTextComponent> T field(T text, String name) {
         text.setName(name);
         text.setFont(mono(16));

@@ -10,7 +10,7 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** "Restart" here means closing the database and opening the same log again. */
+/** restart = close and reopen */
 public class RecoveryTest {
 
     @TempDir
@@ -89,7 +89,7 @@ public class RecoveryTest {
         }
     }
 
-    /** Writes a=1 then b=2 and returns the size of the log after the first record. */
+    /** writes a=1, b=2, returns size after the first */
     private int writeTwoRecords() throws IOException {
         try (AppendDB db = new AppendDB(log())) {
             db.set("a", "1");
@@ -99,7 +99,7 @@ public class RecoveryTest {
         }
     }
 
-    /** Opens the damaged log and checks that only a=1 is left. */
+    /** only a=1 should survive */
     private void assertOnlyFirstRecordSurvives(byte[] damaged, int first) throws IOException {
         Files.write(log(), damaged);
         try (AppendDB db = new AppendDB(log())) {

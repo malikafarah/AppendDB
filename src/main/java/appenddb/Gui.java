@@ -22,7 +22,7 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
 import javax.swing.text.JTextComponent;
 
-/** A window onto one database: browse, search, save, delete and compact. */
+/** swing window for browsing and editing the db */
 public class Gui {
     private final AppendDB db;
     private final JFrame frame = new JFrame("AppendDB");
@@ -31,7 +31,7 @@ public class Gui {
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
-            if (getModel().getSize() == 0) { // say what to do instead of showing a blank box
+            if (getModel().getSize() == 0) { // empty list hint
                 g.setColor(Neo.INK);
                 g.setFont(Neo.bold(15));
                 g.drawString(search.getText().isEmpty() ? "No keys yet" : "No matches", 16, 32);
@@ -51,16 +51,16 @@ public class Gui {
     private final JLabel count = Neo.label("", Neo.bold(14));
     private final JLabel status = Neo.label("Ready", Neo.bold(13));
 
-    // The key last filled into the form, and what its expiry box showed then.
+    // last key loaded into the form + what the expiry box showed
     private String loadedKey;
     private String loadedSeconds = "";
-    private boolean refreshing; // true while the list is rebuilt, so that does not reload the form
+    private boolean refreshing; // stops the list rebuild from reloading the form
 
     private Gui(AppendDB db) {
         this.db = db;
     }
 
-    /** Usage: Gui [log file]. */
+    /** usage: Gui [log file] */
     public static void main(String[] args) {
         Path path = Path.of(args.length > 0 ? args[0] : "appenddb.log");
         SwingUtilities.invokeLater(() -> {
@@ -108,7 +108,7 @@ public class Gui {
         browser.setPreferredSize(new Dimension(300, 0));
 
         value.setLineWrap(true);
-        // One line only: the console and the server print each value as one reply line.
+        // single line, replies are one line per value
         ((AbstractDocument) value.getDocument()).setDocumentFilter(new DocumentFilter() {
             @Override
             public void replace(FilterBypass bypass, int offset, int length, String text, AttributeSet attributes)
@@ -116,7 +116,7 @@ public class Gui {
                 super.replace(bypass, offset, length, text == null ? null : text.replaceAll("\\R", " "), attributes);
             }
         });
-        // Tab moves on to the next box instead of typing a tab into the value.
+        // tab should move focus, not insert a tab
         value.setFocusTraversalKeys(KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null);
         value.setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null);
 
@@ -199,7 +199,7 @@ public class Gui {
         press(list, KeyEvent.VK_DELETE, delete::doClick);
         press(value, KeyEvent.VK_ENTER, save::doClick);
         press(search, KeyEvent.VK_ESCAPE, () -> search.setText(""));
-        press(search, KeyEvent.VK_ENTER, () -> { // opens the first match rather than saving the form
+        press(search, KeyEvent.VK_ENTER, () -> { // enter opens the first match, not save
             if (!keys.isEmpty()) {
                 list.setSelectedIndex(0);
                 list.requestFocusInWindow();
@@ -208,7 +208,7 @@ public class Gui {
         press(key, KeyEvent.VK_ENTER, save::doClick);
         press(seconds, KeyEvent.VK_ENTER, save::doClick);
 
-        // Counts the badges down, and drops keys that expire while they are on screen.
+        // tick the countdowns, drop expired keys
         Timer timer = new Timer(1000, e -> {
             for (int i = list.getFirstVisibleIndex(); i >= 0 && i <= list.getLastVisibleIndex(); i++) {
                 if (!db.exists(keys.get(i))) {
@@ -226,7 +226,7 @@ public class Gui {
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
-                timer.stop(); // before the database it reads is closed
+                timer.stop(); // stop before the db closes
                 try {
                     db.close();
                 } catch (IOException ex) {
@@ -244,10 +244,10 @@ public class Gui {
     }
 
     private void load(String name) {
-        String stored = db.get(name); // null if it expired since the list was filled
+        String stored = db.get(name); // null if it just expired
         Duration left = db.timeToLive(name);
         loadedKey = stored == null ? null : name;
-        // Rounded up, so a key that still exists never shows 0.
+        // round up so a live key never shows 0
         loadedSeconds = left == null ? "" : String.valueOf(roundedUp(left));
         key.setText(name);
         value.setText(stored == null ? "" : stored);
@@ -268,13 +268,13 @@ public class Gui {
 
     private void save() {
         String name = key.getText();
-        // An untouched expiry box means "leave the expiry alone".
+        // didn't touch expiry, so keep it
         String shown = name.equals(loadedKey) ? loadedSeconds : "";
         boolean untouched = seconds.getText().equals(shown);
         boolean existed = db.exists(name);
         try {
             if (untouched && db.replaceValue(name, value.getText())) {
-                // saved with the expiry it already had
+                // keeps the old expiry
             } else if (untouched && !shown.isEmpty()) {
                 loadedKey = null;
                 seconds.setText("");
@@ -318,10 +318,10 @@ public class Gui {
         }
     }
 
-    /** Asks first, because a delete cannot be undone. Cancel has the focus, so Enter keeps the key. */
+    /** confirm first. cancel is focused so enter is safe */
     private boolean confirmDelete(String name, String stored) {
         JDialog dialog = new JDialog(frame, "Delete confirmation", true);
-        boolean[] confirmed = {false}; // closing the window leaves it false
+        boolean[] confirmed = {false}; // stays false if the window is closed
         JButton cancel = Neo.button("Cancel", Color.WHITE);
         JButton yes = Neo.button("Delete", Neo.PINK);
         cancel.addActionListener(e -> dialog.dispose());
@@ -344,7 +344,7 @@ public class Gui {
         dialog.setResizable(false);
         dialog.setLocationRelativeTo(frame);
         cancel.requestFocusInWindow();
-        dialog.setVisible(true); // returns when the dialog closes
+        dialog.setVisible(true); // blocks until closed
         return confirmed[0];
     }
 
@@ -361,7 +361,7 @@ public class Gui {
         list.repaint();
     }
 
-    /** Keeps the heading, the buttons and the expiry hint in step with the key box. */
+    /** update title/buttons/hint as the key box changes */
     private void updateForm() {
         String name = key.getText();
         boolean valid = !name.isEmpty() && name.chars().noneMatch(Character::isWhitespace);
@@ -391,7 +391,7 @@ public class Gui {
             badge.setOpaque(true);
             badge.setBackground(Neo.BLUE);
             badge.setBorder(Neo.outline(1, 5));
-            JPanel holder = new JPanel(new GridBagLayout()); // centres the badge
+            JPanel holder = new JPanel(new GridBagLayout()); // just to centre it
             holder.setOpaque(false);
             holder.add(badge);
             row.add(holder, BorderLayout.EAST);
@@ -424,7 +424,7 @@ public class Gui {
         return line.length() > 50 ? line.substring(0, 50) + "..." : line;
     }
 
-    /** Components one under another, each as wide as the panel. */
+    /** stack vertically, full width */
     private static JPanel stack(int gap, JComponent... parts) {
         JPanel panel = new JPanel(new GridBagLayout());
         panel.setOpaque(false);
@@ -443,7 +443,7 @@ public class Gui {
     private static JPanel row(int alignment, JComponent... parts) {
         JPanel panel = new JPanel(new FlowLayout(alignment, 6, 0));
         panel.setOpaque(false);
-        panel.setBorder(new EmptyBorder(0, -6, 0, -6)); // gaps between the parts only, not around them
+        panel.setBorder(new EmptyBorder(0, -6, 0, -6)); // gaps between items only
         for (JComponent part : parts) {
             panel.add(part);
         }
@@ -458,13 +458,13 @@ public class Gui {
         });
     }
 
-    /** A shortcut that works anywhere in the window. */
+    /** window-wide shortcut */
     private static void bind(JComponent root, String stroke, Runnable action) {
         root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(stroke), stroke);
         root.getActionMap().put(stroke, action(action));
     }
 
-    /** A key that works while this one component has the focus. */
+    /** shortcut for one component */
     private static void press(JComponent component, int keyCode, Runnable action) {
         String name = "press" + keyCode;
         component.getInputMap().put(KeyStroke.getKeyStroke(keyCode, 0), name);

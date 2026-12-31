@@ -1,9 +1,8 @@
 package appenddb;
 
 /**
- * One change to the database, as stored in the log. A DELETE has an empty value.
- *
- * @param expiresAt when the value stops existing, in milliseconds since 1970, or NEVER
+ * one log entry. DELETE has an empty value.
+ * expiresAt: epoch millis or NEVER
  */
 record LogRecord(Op op, String key, String value, long expiresAt) {
     static final long NEVER = 0;
@@ -12,7 +11,7 @@ record LogRecord(Op op, String key, String value, long expiresAt) {
     enum Op {
         SET(1), DELETE(2);
 
-        /** The byte written to disk. Never change an existing code: old logs depend on it. */
+        /** written to disk, don't change these */
         final int code;
 
         Op(int code) {

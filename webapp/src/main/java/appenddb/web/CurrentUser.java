@@ -4,11 +4,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 
 /**
- * Who is signed in. The id names their data; the label is what the page shows.
+ * signed in user. id owns the data, label is shown on the page.
  *
- * <p>A Google account's id starts with "g-", which a password username cannot contain, so the two
- * kinds of account can never share data. It uses Google's permanent number for the person, not the
- * email address, which can be given to someone else.
+ * <p>Google ids start with "g-" (not allowed in usernames) so the two never collide.
+ * Uses Google's user number since emails can be reassigned.
  */
 record CurrentUser(String id, String label) {
     static CurrentUser of(Authentication login) {

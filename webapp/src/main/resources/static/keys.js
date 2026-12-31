@@ -1,10 +1,10 @@
-// One click copies a value; "/" jumps to the search box.
+// click to copy, "/" to search
 document.querySelectorAll(".copy").forEach((button) => button.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(button.dataset.value);
     button.textContent = "Copied";
   } catch {
-    button.textContent = "Copy failed"; // no clipboard outside HTTPS or localhost
+    button.textContent = "Copy failed"; // clipboard needs https or localhost
   }
   setTimeout(() => (button.textContent = "Copy"), 1500);
 }));

@@ -1,7 +1,7 @@
-/** Builds plain static files into out/, so any static host can serve the page. */
+/** static export into out/ */
 const nextConfig = {
   output: "export",
-  // For GitHub Pages the site lives under /<repository>, set with BASE_PATH=/AppendDB.
+  // set BASE_PATH=/AppendDB for github pages
   basePath: process.env.BASE_PATH || "",
 };
 

@@ -6,10 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
-/**
- * Counts recent events per name, to slow down password guessing and mass sign-ups. Kept in memory,
- * so a restart forgets them, which is fine for one server.
- */
+/** rate limit for logins and signups. in memory, resets on restart (fine for one server) */
 @Component
 class Attempts {
     static final Duration WINDOW = Duration.ofMinutes(15);
@@ -26,7 +23,7 @@ class Attempts {
 
     synchronized void add(String name) {
         long now = clock.millis();
-        counts.values().removeIf(count -> now - count.since() >= WINDOW.toMillis()); // keeps the map small
+        counts.values().removeIf(count -> now - count.since() >= WINDOW.toMillis()); // keep the map small
         counts.merge(name, new Count(1, now), (old, one) -> new Count(old.times() + 1, old.since()));
     }
 

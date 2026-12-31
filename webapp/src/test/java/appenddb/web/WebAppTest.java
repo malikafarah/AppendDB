@@ -59,7 +59,7 @@ class WebAppTest {
     @Test
     void registerThenLogIn() throws Exception {
         register("Carol", "correct-horse");
-        assertNotEquals("correct-horse", db.get("user:carol")); // only a hash is stored
+        assertNotEquals("correct-horse", db.get("user:carol")); // hash only
         mvc.perform(formLogin().user("carol").password("correct-horse")).andExpect(authenticated());
         mvc.perform(formLogin().user("carol").password("wrong-password")).andExpect(unauthenticated());
     }
@@ -159,7 +159,7 @@ class WebAppTest {
         save("lee", "thing", "words");
         upload("lee", "thing", PNG);
         assertFalse(db.exists("data:lee:thing"));
-        save("lee", "thing", ""); // no new file and no text: the image stays
+        save("lee", "thing", ""); // nothing new, image stays
         assertTrue(db.exists("image:lee:thing"));
         save("lee", "thing", "words again");
         assertFalse(db.exists("image:lee:thing"));
@@ -187,7 +187,7 @@ class WebAppTest {
                 .andExpect(content().string(Matchers.containsString("shop-city")))
                 .andExpect(content().string(Matchers.not(Matchers.containsString("school-city"))));
 
-        // Someone else deleting a collection of the same name touches nothing of olga's.
+        // olga's keys untouched
         mvc.perform(post("/delete-collection").with(user("pete")).with(csrf()).param("collection", "shop"));
         assertTrue(db.exists("data:olga:shop:city"));
         mvc.perform(post("/delete-collection").with(user("olga")).with(csrf()).param("collection", "shop"));

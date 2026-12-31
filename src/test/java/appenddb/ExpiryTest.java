@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ExpiryTest {
     private static final Duration MINUTE = Duration.ofSeconds(60);
 
-    /** A clock that moves only when the test says so. */
+    /** fake clock */
     private static final class TestClock extends Clock {
         private Instant now = Instant.parse("2026-01-01T00:00:00Z");
 
@@ -172,7 +172,7 @@ public class ExpiryTest {
         try (AppendDB db = open()) {
             assertEquals("OK", run(db, "SET city New Delhi ex 60"));
             assertEquals("New Delhi", run(db, "GET city"));
-            assertEquals("OK", run(db, "SET word EX 60")); // no value before it, so this is the value
+            assertEquals("OK", run(db, "SET word EX 60")); // here EX 60 is just the value
             assertEquals("EX 60", run(db, "GET word"));
             assertEquals("OK", run(db, "SET note EX marks the spot"));
             assertEquals("EX marks the spot", run(db, "GET note"));

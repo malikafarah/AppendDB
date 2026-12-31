@@ -18,22 +18,21 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Serves one database over TCP: one command per line, UTF-8, one reply line per command.
+ * Simple TCP server, one command per line, one reply per command.
  *
- * <p>There is no password, so it listens only on this computer (the loopback address). Each connected
- * client occupies one thread of a fixed pool; further clients wait until one leaves.
+ * <p>No auth, so loopback only. One pool thread per client, the rest wait.
  */
 public class Server implements Closeable {
-    static final int MAX_LINE_BYTES = 1 << 20; // stops one client from using up all the memory
+    static final int MAX_LINE_BYTES = 1 << 20; // so one client can't eat all the memory
     private static final int THREADS = 16;
 
     private final AppendDB db;
     private final ServerSocket listener;
     private final ExecutorService pool = Executors.newFixedThreadPool(THREADS);
-    private final Set<Socket> clients = new HashSet<>(); // guarded by itself
-    private boolean closing; // guarded by clients
+    private final Set<Socket> clients = new HashSet<>(); // lock on this set
+    private boolean closing; // same lock
 
-    /** Starts listening. Port 0 picks any free port. The caller still owns, and closes, the database. */
+    /** port 0 = any free port. caller closes the db */
     Server(AppendDB db, int port) throws IOException {
         this.db = db;
         this.listener = new ServerSocket(port, 50, InetAddress.getLoopbackAddress());
@@ -43,7 +42,7 @@ public class Server implements Closeable {
         return listener.getLocalPort();
     }
 
-    /** Accepts clients until close() is called. */
+    /** accept loop */
     void serve() throws IOException {
         while (true) {
             Socket client;
@@ -78,13 +77,13 @@ public class Server implements Closeable {
                 } catch (RuntimeException e) {
                     out.println("ERROR: " + e.getMessage());
                 }
-                // checkError flushes, and reports a client that is no longer there.
+                // checkError also flushes
                 if (out.checkError() || !stay) {
                     break;
                 }
             }
         } catch (IOException e) {
-            // The connection broke. Only this client is affected.
+            // client dropped, ignore
         } finally {
             synchronized (clients) {
                 clients.remove(client);
@@ -93,16 +92,15 @@ public class Server implements Closeable {
     }
 
     /**
-     * Returns the next complete line, or null when the client is done. A line counts only once its
-     * newline arrives: if the client disconnects halfway through "SET city New Delhi", storing
-     * "SET city New" would save a value nobody sent. (BufferedReader.readLine would return it.)
+     * next full line or null. we only accept it once the newline arrives, so a half sent
+     * SET doesn't get saved (that's why not BufferedReader.readLine)
      */
     private static String readLine(InputStream in, PrintStream out) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         int b;
         while ((b = in.read()) != -1) {
             if (b == '\n') {
-                return line.toString(StandardCharsets.UTF_8); // a \r before it is trimmed later
+                return line.toString(StandardCharsets.UTF_8); // \r gets trimmed later
             }
             if (line.size() == MAX_LINE_BYTES) {
                 out.println("ERROR: line too long");
@@ -114,7 +112,7 @@ public class Server implements Closeable {
         return null;
     }
 
-    /** Stops accepting, lets commands already running finish, and disconnects everyone. */
+    /** stop accepting, let running commands finish, kick clients */
     @Override
     public void close() throws IOException {
         synchronized (clients) {
@@ -122,19 +120,19 @@ public class Server implements Closeable {
             listener.close();
             for (Socket client : clients) {
                 try {
-                    client.shutdownInput(); // its next read returns end of input; replies still go out
+                    client.shutdownInput(); // they can still get replies
                 } catch (IOException e) {
-                    // already disconnected
+                    // already gone
                 }
             }
         }
-        // Not shutdownNow: interrupting a thread in the middle of a file read closes the file.
+        // not shutdownNow, interrupting a file read closes the file
         pool.shutdown();
         try {
             if (!pool.awaitTermination(5, TimeUnit.SECONDS)) {
                 synchronized (clients) {
                     for (Socket client : clients) {
-                        client.close(); // a client that is not reading its replies
+                        client.close(); // client isn't reading
                     }
                 }
                 pool.awaitTermination(5, TimeUnit.SECONDS);
@@ -144,7 +142,7 @@ public class Server implements Closeable {
         }
     }
 
-    /** Usage: Server [port] [log file]. Press Ctrl+C to stop. */
+    /** usage: Server [port] [log file] */
     public static void main(String[] args) throws IOException {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 7070;
         Path path = Path.of(args.length > 1 ? args[1] : "appenddb.log");
@@ -164,9 +162,9 @@ public class Server implements Closeable {
             db.close();
             throw e;
         }
-        // Ctrl+C runs shutdown hooks and then ends the process, so the cleanup belongs in the hook.
+        // ctrl+c only runs shutdown hooks, so clean up there
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try (db; server) { // closed in reverse order: the server first, then the database
+            try (db; server) { // closes server first, then db
                 System.out.println("Shutting down.");
             } catch (IOException e) {
                 System.err.println("ERROR during shutdown: " + e.getMessage());

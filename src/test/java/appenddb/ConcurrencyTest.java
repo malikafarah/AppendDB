@@ -18,7 +18,7 @@ import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@Timeout(60) // a deadlock should fail the test, not hang it
+@Timeout(60) // fail instead of hanging on deadlock
 public class ConcurrencyTest {
 
     private static final int THREADS = 8;
@@ -31,7 +31,7 @@ public class ConcurrencyTest {
         return dir.resolve("test.log");
     }
 
-    /** Starts all the tasks at the same moment and rethrows the first failure. */
+    /** start everything together, rethrow the first error */
     private static <T> List<T> runTogether(List<Callable<T>> tasks) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(tasks.size());
         try {
@@ -58,7 +58,7 @@ public class ConcurrencyTest {
     void readsWritesDeletesAndCompactionTogether() throws Exception {
         Map<String, String> expected = new HashMap<>();
         try (AppendDB db = new AppendDB(log())) {
-            // These never change, so every read of them has exactly one right answer.
+            // these never change
             for (int i = 0; i < 20; i++) {
                 db.set("fixed" + i, "value-" + i + "-" + "x".repeat(i));
                 expected.put("fixed" + i, "value-" + i + "-" + "x".repeat(i));
@@ -96,7 +96,7 @@ public class ConcurrencyTest {
             expected.forEach((key, value) -> assertEquals(value, db.get(key), key));
         }
 
-        // The log itself must be whole, not only the index in memory.
+        // check the log too, not just memory
         try (AppendDB db = new AppendDB(log())) {
             assertEquals(0, db.discardedBytes());
             expected.forEach((key, value) -> assertEquals(value, db.get(key), key));

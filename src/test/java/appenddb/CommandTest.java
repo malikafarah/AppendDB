@@ -20,7 +20,7 @@ public class CommandTest {
 
     private String run(String input) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        // A fresh log per call, so one run never sees another's data.
+        // new log every call
         try (AppendDB db = new AppendDB(Files.createTempFile(dir, "cmd", ".log"))) {
             Main.run(new BufferedReader(new StringReader(input)), new PrintStream(bytes), db);
         }

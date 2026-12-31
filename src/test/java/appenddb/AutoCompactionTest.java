@@ -10,7 +10,7 @@ import java.time.Clock;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** A minimum of 10 records keeps these tests small. */
+/** min 10 records so tests stay small */
 public class AutoCompactionTest {
 
     @TempDir
@@ -35,10 +35,10 @@ public class AutoCompactionTest {
                 db.set("k" + i, "v");
             }
             for (int i = 0; i < 5; i++) {
-                db.set("k" + i, "w"); // 10 records, 5 outdated: exactly half
+                db.set("k" + i, "w"); // 10 records, 5 dead, exactly half
             }
             long before = size();
-            db.set("k0", "x"); // 11 records, 6 outdated
+            db.set("k0", "x"); // 11 records, 6 dead
             assertTrue(size() < before);
             assertEquals("x", db.get("k0"));
             assertEquals("w", db.get("k4"));
@@ -90,7 +90,7 @@ public class AutoCompactionTest {
     @Test
     void aFailedAutomaticCompactionDoesNotFailTheWrite() throws IOException {
         try (AppendDB db = open()) {
-            // A non-empty directory where the temporary file should go makes compaction fail.
+            // a non-empty dir in the temp file's spot makes compaction fail
             Path blocker = Compactor.temporaryFor(log());
             Files.createDirectory(blocker);
             Files.createFile(blocker.resolve("x"));

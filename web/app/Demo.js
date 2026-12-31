@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-// Each step is one command. Record sizes are the real ones: 25 bytes plus the key and value.
+// one command per step. sizes are real (25 + key + value)
 const STEPS = [
   { command: "SET city Delhi", reply: "OK", note: "A record is added to the end of the log." },
   { command: "SET name Asha", reply: "OK", note: "Another record. Memory keeps the keys sorted." },
@@ -24,7 +24,7 @@ export default function Demo() {
   const [playing, setPlaying] = useState(true);
 
   useEffect(() => {
-    // People who ask for less motion get a still picture they can step through.
+    // reduced motion: no autoplay
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setPlaying(false);
       setStep(3);

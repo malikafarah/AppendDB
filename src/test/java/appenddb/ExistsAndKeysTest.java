@@ -72,7 +72,7 @@ public class ExistsAndKeysTest {
         keys.clear();
         assertTrue(db.exists("a"));
         db.set("b", "2");
-        assertEquals(Set.of(), keys); // a snapshot, not a live view
+        assertEquals(Set.of(), keys); // copy, not a live view
     }
 
     @Test
